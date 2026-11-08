@@ -139,7 +139,7 @@ public static class PortfolioBacktest
                         }
 
                         var isBuy = delta > 0;
-                        var price = settings.Costs.Fill(open, isBuy);
+                        var price = settings.Costs.Fill(open, isBuy, asset.Instrument.TickSize);
                         var notional = Math.Abs(delta) * price * asset.Instrument.Multiplier;
                         var orderCost = settings.Costs.OrderCost(notional, Math.Abs(delta), false);
                         if (isBuy && notional + orderCost > cash)
