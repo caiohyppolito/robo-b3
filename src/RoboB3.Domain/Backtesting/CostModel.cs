@@ -8,11 +8,11 @@ namespace RoboB3.Domain.Backtesting;
 /// </summary>
 public sealed record CostModel
 {
-    public CostModel(decimal brokeragePerOrder, decimal feesPercent, decimal slippagePercent, decimal futuresFeePerContract)
+    public CostModel(decimal brokeragePerOrder, decimal feesPercent, decimal slippageTicks, decimal futuresFeePerContract)
     {
         BrokeragePerOrder = Guard.NotNegative(brokeragePerOrder, nameof(brokeragePerOrder));
         FeesPercent = Guard.NotNegative(feesPercent, nameof(feesPercent));
-        SlippagePercent = Guard.NotNegative(slippagePercent, nameof(slippagePercent));
+        SlippageTicks = Guard.NotNegative(slippageTicks, nameof(slippageTicks));
         FuturesFeePerContract = Guard.NotNegative(futuresFeePerContract, nameof(futuresFeePerContract));
     }
 
@@ -22,18 +22,25 @@ public sealed record CostModel
     /// <summary>Emolumentos + liquidação da B3 sobre o volume, em % (ações/ETFs).</summary>
     public decimal FeesPercent { get; }
 
-    /// <summary>Diferença média entre o preço esperado e o executado, em %.</summary>
-    public decimal SlippagePercent { get; }
+    /// <summary>
+    /// Diferença média entre o preço esperado e o executado, contada em ticks do próprio ativo.
+    /// Em ticks, e não em percentual do preço: 0,05% do preço são R$ 0,015 numa ação de R$ 30 (cerca de 1 tick),
+    /// mas 97 pontos no mini índice a 193.000 (19 ticks), o que inviabilizava qualquer stop curto em futuros.
+    /// </summary>
+    public decimal SlippageTicks { get; }
 
     /// <summary>Taxas da B3 por contrato futuro (por lado).</summary>
     public decimal FuturesFeePerContract { get; }
 
-    public static CostModel Default { get; } = new(0m, 0.03m, 0.05m, 0.50m);
+    public static CostModel Default { get; } = new(0m, 0.03m, 1m, 0.50m);
 
     public decimal OrderCost(decimal notional, int quantity, bool isFuture) =>
         BrokeragePerOrder + (isFuture ? quantity * FuturesFeePerContract : notional * FeesPercent / 100m);
 
-    /// <summary>Preço de execução piorado pelo slippage (compra mais caro, vende mais barato).</summary>
-    public decimal Fill(decimal price, bool isBuy) =>
-        price * (1m + ((isBuy ? 1 : -1) * SlippagePercent / 100m));
+    /// <summary>
+    /// Preço de execução piorado pelo slippage (compra mais caro, vende mais barato), em ticks do ativo.
+    /// O resultado volta no tick, porque na corretora não existe execução fora dele.
+    /// </summary>
+    public decimal Fill(decimal price, bool isBuy, decimal tickSize) =>
+        InstrumentSpec.RoundToTick(price + ((isBuy ? 1 : -1) * SlippageTicks * tickSize), tickSize);
 }

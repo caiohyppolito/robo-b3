@@ -42,4 +42,21 @@ public class InstrumentSpecTests
     [Fact]
     public void Stop_de_acao_e_arredondado_para_centavo() =>
         Assert.Equal(45.39m, Spec("PETR4", AssetClass.Stock).RoundToTick(45.3871m));
+
+    [Theory]
+    [InlineData("WINZ26", 5)]
+    [InlineData("WDOZ26", 0.5)]
+    [InlineData("PETR4", 0.01)]
+    public void Tick_tambem_sai_so_a_partir_do_codigo_do_ativo(string symbol, decimal tick) =>
+        Assert.Equal(tick, InstrumentSpec.TickSizeFor(symbol));
+
+    [Fact]
+    public void Arredondar_com_tick_informado_da_o_mesmo_resultado_do_instrumento() =>
+        Assert.Equal(
+            Spec("WINZ26").RoundToTick(129_987.5m),
+            InstrumentSpec.RoundToTick(129_987.5m, 5m));
+
+    [Fact]
+    public void Tick_zero_nao_divide_por_zero_e_devolve_o_preco() =>
+        Assert.Equal(129_987.5m, InstrumentSpec.RoundToTick(129_987.5m, 0m));
 }

@@ -11,15 +11,28 @@ public sealed record InstrumentSpec(string Symbol, AssetClass AssetClass, int Lo
     /// Variação mínima de preço: o mini índice anda de 5 em 5 pontos, o mini dólar de 0,5 e as ações de R$ 0,01.
     /// Preço fora do tick é recusado pela corretora.
     /// </summary>
-    public decimal TickSize => Symbol switch
-    {
-        var s when s.StartsWith("WIN", StringComparison.Ordinal) => 5m,
-        var s when s.StartsWith("WDO", StringComparison.Ordinal) => 0.5m,
-        _ => 0.01m,
-    };
+    public decimal TickSize => TickSizeFor(Symbol);
 
     /// <summary>Aproxima o preço para o tick mais próximo, para a corretora aceitar a ordem ou o stop.</summary>
-    public decimal RoundToTick(decimal price) => Math.Round(price / TickSize, MidpointRounding.AwayFromZero) * TickSize;
+    public decimal RoundToTick(decimal price) => RoundToTick(price, TickSize);
+
+    /// <summary>
+    /// Tick a partir do código do ativo, para quem só tem o símbolo em mãos (execução simulada, custos).
+    /// </summary>
+    public static decimal TickSizeFor(string symbol)
+    {
+        ArgumentNullException.ThrowIfNull(symbol);
+        return symbol switch
+        {
+            var s when s.StartsWith("WIN", StringComparison.Ordinal) => 5m,
+            var s when s.StartsWith("WDO", StringComparison.Ordinal) => 0.5m,
+            _ => 0.01m,
+        };
+    }
+
+    /// <summary>Aproxima o preço para o tick informado.</summary>
+    public static decimal RoundToTick(decimal price, decimal tickSize) =>
+        tickSize <= 0 ? price : Math.Round(price / tickSize, MidpointRounding.AwayFromZero) * tickSize;
 
     /// <summary>
     /// Mini índice: R$ 0,20 por ponto. Mini dólar: R$ 10,00 por ponto.

@@ -449,3 +449,8 @@ button.danger:disabled { opacity: 0.5; cursor: not-allowed; }
 .setting-row span { font-size: 0.82rem; color: var(--muted); }
 .card > .card-head:first-child + .table-wrap { margin-top: -1.1rem; }
 table.nowrap td, table.nowrap th { white-space: nowrap; }
+
+/* ---------- Linha sem nenhuma operação no período ---------- */
+/* O resultado dela é o do caixa no CDI, não o da estratégia. */
+tr.idle { opacity: 0.55; }
+tr.idle td { font-style: italic; }

@@ -282,6 +282,7 @@ export interface StrategyRanking {
   strategyKey: string;
   strategyName: string;
   assets: number;
+  /** Em quantos ativos a estratégia realmente operou fora da amostra. Zero = não operou. */
   averageOutOfSampleSharpe: number;
   averageOutOfSampleReturnPercent: number;
   worstOutOfSampleDrawdownPercent: number;

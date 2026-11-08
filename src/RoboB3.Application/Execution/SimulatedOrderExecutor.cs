@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Options;
 using RoboB3.Application.Abstractions;
 using RoboB3.Application.Backtesting;
+using RoboB3.Domain.Backtesting;
 using RoboB3.Domain.Execution;
 using RoboB3.Domain.Trading;
 
@@ -14,7 +15,8 @@ public sealed class SimulatedOrderExecutor(IOptions<BacktestOptions> options) : 
     public Task<OrderResult> SendAsync(OrderInstruction instruction, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        var price = options.Value.Costs().Fill(instruction.ReferencePrice, instruction.Side == OrderSide.Buy);
+        var tickSize = InstrumentSpec.TickSizeFor(instruction.Symbol);
+        var price = options.Value.Costs().Fill(instruction.ReferencePrice, instruction.Side == OrderSide.Buy, tickSize);
         return Task.FromResult(new OrderResult(true, price, instruction.Quantity, null, "Executada (simulação)."));
     }
 

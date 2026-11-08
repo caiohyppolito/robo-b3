@@ -19,10 +19,10 @@ public sealed class BacktestOptions
     public decimal FeesPercent { get; set; } = CostModel.Default.FeesPercent;
 
     [Range(0, 5)]
-    public decimal SlippagePercent { get; set; } = CostModel.Default.SlippagePercent;
+    public decimal SlippageTicks { get; set; } = CostModel.Default.SlippageTicks;
 
     [Range(0, 100)]
     public decimal FuturesFeePerContract { get; set; } = CostModel.Default.FuturesFeePerContract;
 
-    public CostModel Costs() => new(BrokeragePerOrder, FeesPercent, SlippagePercent, FuturesFeePerContract);
+    public CostModel Costs() => new(BrokeragePerOrder, FeesPercent, SlippageTicks, FuturesFeePerContract);
 }

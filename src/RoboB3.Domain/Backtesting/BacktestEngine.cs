@@ -363,7 +363,7 @@ public sealed class BacktestEngine
     private void OpenPosition(PendingOrder order, Bar bar, decimal referencePrice)
     {
         var isBuy = order.Target == PositionDirection.Long;
-        var price = _settings.Costs.Fill(referencePrice, isBuy);
+        var price = _settings.Costs.Fill(referencePrice, isBuy, _instrument.TickSize);
         var equity = _cash;
         var quantity = PositionSizer.Size(price, order.StopDistance, equity, _settings.RiskPerTradePercent, _instrument, _settings.Limits);
         if (quantity <= 0)
@@ -432,7 +432,7 @@ public sealed class BacktestEngine
         _position = null;
 
         var isBuy = position.Direction == PositionDirection.Short;
-        var price = _settings.Costs.Fill(rawPrice, isBuy);
+        var price = _settings.Costs.Fill(rawPrice, isBuy, _instrument.TickSize);
         var direction = (int)position.Direction;
         var gross = (price - position.EntryPrice) * position.Quantity * _instrument.Multiplier * direction;
         var exitCost = _settings.Costs.OrderCost(price * position.Quantity * _instrument.Multiplier, position.Quantity, _instrument.IsFuture);
