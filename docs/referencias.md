@@ -184,3 +184,41 @@ modelo por decisão humana, que não existia (havia só reativar).
 
 O único com AUC estatisticamente sólida é o **EMA × SMA com VWAP: 0,719 em 144 operações, piso 0,63**. Ele é
 recusado por outro motivo — filtraria 83% dos sinais. É a única pista real até agora e merece mais dados.
+
+## Mais histórico e o veredito sobre o EMA × VWAP (08/11/2026)
+
+Histórico intradiário de WIN e WDO ampliado de 178 para **802 pregões** (ago/2023 a nov/2026). Retreinando
+tudo em 5 minutos, com 4,5× mais dados:
+
+| Estratégia | AUC com 178 pregões | AUC com 802 | Validação | Veredito |
+|---|---|---|---|---|
+| EMA × SMA com VWAP | 0,719 (144 op.) | **0,649** (642 op.) | piso 0,605 | **sobreviveu** |
+| Rompimento de nível | 0,577 | 0,594 (719 op.) | piso 0,551 | no limite |
+| Toque no nível | 0,595 | 0,580 (784 op.) | piso 0,539 | abaixo do limiar |
+| Cruzamento de médias | 0,568 | **0,515** (766 op.) | — | **era ruído** |
+| Rompimento de canal | 0,519 | **0,502** (908 op.) | — | **era ruído** |
+
+As duas que a política chegou a promover por engano desabaram com mais dados, exatamente como o intervalo de
+confiança previa. O EMA × VWAP caiu de 0,719 para 0,649 mas o **piso subiu de 0,63 para 0,605 com 4,5× mais
+operações**: é sinal de verdade, o primeiro de toda a investigação.
+
+### Mas o que a IA aprendeu foi "não opere"
+
+Afrouxando `MinKeptPercent` para 10% só para medir, o modelo é promovido e filtra 86,6% dos sinais. WIN M5,
+no período que o modelo não viu:
+
+| | Retorno | CDI | Operações | Fator de lucro | Sharpe | Queda máx |
+|---|---|---|---|---|---|---|
+| Sem a IA | 2,65% | 9,78% | 539 | 0,61 | −5,90 | 1,00% |
+| **Com a IA** | **9,07%** | 9,78% | **75** | 0,72 | −1,62 | 0,08% |
+| **Só CDI, sem operar** | **9,78%** | — | 0 | — | — | 0 |
+
+O filtro mais que triplica o retorno e corta a queda máxima de 1,00% para 0,08%. Mas decompondo os 9,07%:
+**R$ 9.758 vieram do CDI sobre o caixa e a operação perdeu R$ 689**. A exposição cai para 0,34%.
+
+O fator de lucro sobe de 0,61 para 0,72 — continua **abaixo de 1**: mesmo os 13,4% de sinais que a IA aprova
+perdem dinheiro. Para cada R$ 1,00 ganho, R$ 1,39 perdido.
+
+**A IA funciona e o que ela descobriu é que essa estratégia não deve ser operada.** O ganho dela vem de fazer
+o robô operar menos, não de operar melhor — e o limite desse raciocínio é não operar, que rende os 9,78% do
+CDI e ganha das duas colunas. O modelo foi aposentado e `MinKeptPercent` continua em 20%.
