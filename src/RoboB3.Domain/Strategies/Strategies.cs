@@ -358,3 +358,87 @@ public sealed class LevelBreakoutStrategy(int openingMinutes, decimal stopAtr, d
         return level == 1 ? (previous.High, previous.Low) : (previous.R1, previous.S1);
     }
 }
+
+/// <summary>
+/// Toque no suporte e na resistência, para intradiário: compra quando o preço chega ao suporte esperando o
+/// repique, vende quando chega à resistência. É o espelho do rompimento — aposta que o nível segura, não que cede.
+/// Stop e alvo em PERCENTUAL do preço de entrada, para o alvo ser pedido direto ("saio com 5%").
+/// </summary>
+public sealed class LevelBounceStrategy(
+    int openingMinutes,
+    decimal targetPercent,
+    decimal stopPercent,
+    decimal tolerancePercent,
+    int level,
+    int endHhmm) : IStrategy
+{
+    public string Key => StrategyKeys.LevelBounce;
+
+    public int WarmupBars => 30;
+
+    public StrategySignal Evaluate(History history, PositionContext position)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(position);
+        if (position.Direction != PositionDirection.Flat)
+        {
+            return new StrategySignal(position.Direction);
+        }
+
+        var bar = history.Current;
+        if (bar.Time is not { } time)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var local = MarketData.B3Calendar.LocalTime(time);
+        if ((local.Hour * 100) + local.Minute > endHhmm)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var (resistance, support) = Levels(history);
+        if (resistance is null || support is null)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var close = bar.Close;
+        var tolerance = tolerancePercent / 100m;
+
+        // Chegou ao suporte: compra esperando o repique.
+        if (close <= support.Value * (1m + tolerance))
+        {
+            return new StrategySignal(
+                PositionDirection.Long,
+                close * (1m - (stopPercent / 100m)),
+                close * (1m + (targetPercent / 100m)));
+        }
+
+        // Chegou à resistência: vende esperando a rejeição.
+        if (close >= resistance.Value * (1m - tolerance))
+        {
+            return new StrategySignal(
+                PositionDirection.Short,
+                close * (1m + (stopPercent / 100m)),
+                close * (1m - (targetPercent / 100m)));
+        }
+
+        return StrategySignal.Flat;
+    }
+
+    private (decimal? Resistance, decimal? Support) Levels(History history)
+    {
+        if (level == 0)
+        {
+            return Indicators.OpeningRange(history, openingMinutes) is { } range ? (range.High, range.Low) : (null, null);
+        }
+
+        if (Indicators.PreviousSessionLevels(history) is not { } previous)
+        {
+            return (null, null);
+        }
+
+        return level == 1 ? (previous.High, previous.Low) : (previous.R1, previous.S1);
+    }
+}

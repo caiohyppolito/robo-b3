@@ -73,3 +73,39 @@ a estratégia inteira depende de dois pontos percentuais de acerto, e eles não 
 
 O filtro de ADX reduz o prejuízo (de −6,78% para −4,90%) porque corta entradas em mercado sem tendência, mas
 não transforma vantagem negativa em positiva. A estratégia fica no catálogo, documentada e **não usada**.
+
+## Comprar no suporte e vender na resistência, com alvo percentual (08/11/2026)
+
+Pedido: "achou suporte, compra; deu 5%, sai. Achou resistência, entra vendido; deu 5%, sai", calibrando num
+dia até chegar a 2%. Implementado em `LevelBounceStrategy` (o espelho do rompimento: aposta que o nível segura).
+
+**O alvo de 5% não existe no WIN.** Nos 178 pregões da base, a amplitude média de um dia inteiro — da mínima à
+máxima — é de **1,805%**. Só **1** pregão passou de 5%. Um alvo de 5% pede 2,8× o que o dia inteiro costuma andar.
+
+Com stop de 5% o robô nem entra: a 170.645 pontos, 5% são 8.532 pontos = R$ 1.706 de risco por contrato, acima
+do orçamento de 1% do capital (R$ 1.000). A conta dá 0,59 contrato e arredonda para zero.
+
+Com stop viável de 0,3%, mantendo o alvo de 5%: em **1.345 operações nas três referências, o alvo foi atingido
+1 vez**. Todo o resto sai no stop ou no encerramento do dia.
+
+### A calibração até 2%
+
+Calibrando em 26/10/2026 (o pregão de maior amplitude da base, 7,77%), **684 combinações** de referência, alvo,
+stop e tolerância. Exatamente **uma** chegou a 2%: abertura, alvo 0,3%, stop 0,12%, tolerância 0,2% → **+2,05%**.
+
+A mesma configuração em outros períodos:
+
+| Período | Retorno | CDI | Fator de lucro |
+|---|---|---|---|
+| O dia em que foi calibrada | +2,05% | 0,05% | 1,19 |
+| 22/08 a 25/10 (antes dele) | +1,78% | 2,17% | 0,98 |
+| 28/10 a 06/11 (depois dele) | +1,24% | 0,31% | 0,97 |
+| 23/02 a 21/08 | **−7,52%** | 6,91% | 0,89 |
+| Os 178 pregões | **−5,27%** | 9,78% | 0,93 |
+
+O fator de lucro fica **abaixo de 1 em todas as janelas** fora do dia calibrado: as perdas brutas superam os
+ganhos brutos. No período novo inteiro, dos R$ 3.130 de resultado, R$ 2.612 são CDI sobre o caixa; a operação
+rendeu R$ 518 e pagou R$ 2.160 de custos.
+
+Conclusão: dá para calibrar até bater a meta em um dia, mas a configuração encontrada é a forma daquele dia,
+não uma vantagem. A estratégia fica no catálogo **sem uso**.

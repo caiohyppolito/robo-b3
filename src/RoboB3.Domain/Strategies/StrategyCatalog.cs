@@ -10,6 +10,7 @@ public static class StrategyKeys
     public const string RsiMeanReversion = "rsi-mean-reversion";
     public const string EmaVwap = "ema-vwap";
     public const string LevelBreakout = "level-breakout";
+    public const string LevelBounce = "level-bounce";
     public const string Dunnigan = "dunnigan-pullback";
 }
 
@@ -135,6 +136,19 @@ public static class StrategyCatalog
                 new("adxMin", "ADX mínimo para entrar (0 = sem filtro)", 0, 0, 60, [0, 20]),
             ],
             p => new LevelBreakoutStrategy(p.GetInt("openingMinutes"), p.Get("stopAtr"), p.Get("targetR"), p.GetInt("nivel"), p.GetInt("endHhmm"), p.Get("adxMin"))),
+        new(
+            StrategyKeys.LevelBounce,
+            "Toque no suporte e na resistência (intradiário)",
+            "Compra ao chegar no suporte e vende ao chegar na resistência, com alvo e stop em percentual. Use com day trade.",
+            [
+                new("nivel", "Referência: 0 abertura, 1 pregão anterior, 2 pivô", 1, 0, 2, [0, 1, 2]),
+                new("targetPercent", "Alvo (% do preço de entrada)", 0.5m, 0.05m, 20, [0.2m, 0.5m, 1m]),
+                new("stopPercent", "Stop (% do preço de entrada)", 0.3m, 0.05m, 20, [0.2m, 0.3m, 0.5m]),
+                new("tolerancePercent", "Distância do nível que conta como toque (%)", 0.1m, 0, 5, [0.05m, 0.1m]),
+                new("openingMinutes", "Minutos do intervalo de abertura", 30, 5, 180, [30]),
+                new("endHhmm", "Entradas até (HHMM)", 1600, 900, 1800, [1600]),
+            ],
+            p => new LevelBounceStrategy(p.GetInt("openingMinutes"), p.Get("targetPercent"), p.Get("stopPercent"), p.Get("tolerancePercent"), p.GetInt("nivel"), p.GetInt("endHhmm"))),
         new(
             StrategyKeys.Dunnigan,
             "Pullback de Dunnigan (stop de entrada)",
