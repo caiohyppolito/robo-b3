@@ -49,3 +49,27 @@ Analisados em 07/11/2026. Os repositórios foram clonados só para leitura: **ne
 4. **Nenhum aumento de posição contra o preço** (NewRobot).
 5. **O LLM explica, não decide**; números sempre vêm do sistema (TradingAgents).
 6. **Licença primeiro:** StockSharp (proprietária), COIR (AGPL) e os projetos sem licença não tiveram código copiado.
+
+## Rompimento de suporte e resistência intradiário: testado e reprovado (08/11/2026)
+
+Implementado (`LevelBreakoutStrategy`) a partir da ideia do FinSense de operar o dia pelos níveis, com três
+referências clássicas no mesmo parâmetro: borda do intervalo de abertura, máxima/mínima do pregão anterior e
+R1/S1 do pivô. Entrada só no rompimento (a barra anterior ainda estava do outro lado) e a favor da VWAP do dia.
+
+WIN em 5 minutos, stop de 2 ATR e alvo de 2 stops, day trade:
+
+| Referência | Dentro: retorno / CDI | Fora: retorno / CDI | Dentro: acerto | Fora: acerto |
+|---|---|---|---|---|
+| Intervalo de abertura | +12,56% / 6,91% | **−6,78%** / 2,64% | 42,2% | 31,4% |
+| Máxima/mínima de ontem | +8,04% / 6,91% | −3,13% / 2,64% | 36,9% | 29,2% |
+| Pivô R1/S1 | +4,39% / 6,91% | −1,54% / 2,64% | 34,9% | 30,7% |
+
+**A ordem se inverte entre dentro e fora da amostra**: a referência que mais lucra no período de ajuste é a que
+mais perde depois. Nenhuma das três vence o CDI fora da amostra, e no walk-forward de 4 janelas a estratégia
+ficou em último entre as sete.
+
+Com alvo de 2 stops o acerto de equilíbrio é 33,3%. Dentro da amostra o rompimento acerta 42,2% e fora 31,4%:
+a estratégia inteira depende de dois pontos percentuais de acerto, e eles não sobreviveram ao período novo.
+
+O filtro de ADX reduz o prejuízo (de −6,78% para −4,90%) porque corta entradas em mercado sem tendência, mas
+não transforma vantagem negativa em positiva. A estratégia fica no catálogo, documentada e **não usada**.

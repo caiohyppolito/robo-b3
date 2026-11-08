@@ -269,3 +269,92 @@ public sealed class DunniganPullbackStrategy(int setupBars, int trendPeriod, dec
         return true;
     }
 }
+
+/// <summary>
+/// Rompimento de suporte e resistência do dia, para intradiário.
+/// A resistência (e o suporte espelhado) vem de uma das três referências clássicas, escolhida no parâmetro
+/// <c>nivel</c>: a borda do intervalo de abertura, a máxima/mínima do pregão anterior, ou R1/S1 do pivô.
+/// Entra só no ROMPIMENTO — a barra anterior ainda estava abaixo da resistência —, e só a favor da VWAP do dia,
+/// para não comprar repique dentro de um dia vendedor. Stop em múltiplos de ATR e alvo em múltiplos do stop.
+/// </summary>
+public sealed class LevelBreakoutStrategy(int openingMinutes, decimal stopAtr, decimal targetR, int level, int endHhmm, decimal adxMin) : IStrategy
+{
+    private const int AtrPeriod = 14;
+    private const int AdxPeriod = 14;
+
+    public string Key => StrategyKeys.LevelBreakout;
+
+    public int WarmupBars => (AdxPeriod * 2) + 2;
+
+    public StrategySignal Evaluate(History history, PositionContext position)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(position);
+        if (position.Direction != PositionDirection.Flat)
+        {
+            return new StrategySignal(position.Direction);
+        }
+
+        var bar = history.Current;
+        if (bar.Time is not { } time || Indicators.SessionVwap(history) is not { } vwap)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var local = MarketData.B3Calendar.LocalTime(time);
+        if ((local.Hour * 100) + local.Minute > endHhmm)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var (resistance, support) = Levels(history);
+        if (resistance is null || support is null)
+        {
+            return StrategySignal.Flat;
+        }
+
+        // Fora de tendência o rompimento vira ruído: o preço fura o nível e volta.
+        if (adxMin > 0 && Indicators.Adx(history, AdxPeriod) < adxMin)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var atr = Indicators.Atr(history, AtrPeriod);
+        if (atr <= 0)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var stopDistance = stopAtr * atr;
+        var close = bar.Close;
+        var before = history[1].Close;
+
+        // Rompimento, não permanência: a barra anterior tinha de estar do outro lado do nível.
+        if (close > resistance && before <= resistance && close > vwap)
+        {
+            return new StrategySignal(PositionDirection.Long, close - stopDistance, close + (targetR * stopDistance));
+        }
+
+        if (close < support && before >= support && close < vwap)
+        {
+            return new StrategySignal(PositionDirection.Short, close + stopDistance, close - (targetR * stopDistance));
+        }
+
+        return StrategySignal.Flat;
+    }
+
+    private (decimal? Resistance, decimal? Support) Levels(History history)
+    {
+        if (level == 0)
+        {
+            return Indicators.OpeningRange(history, openingMinutes) is { } range ? (range.High, range.Low) : (null, null);
+        }
+
+        if (Indicators.PreviousSessionLevels(history) is not { } previous)
+        {
+            return (null, null);
+        }
+
+        return level == 1 ? (previous.High, previous.Low) : (previous.R1, previous.S1);
+    }
+}

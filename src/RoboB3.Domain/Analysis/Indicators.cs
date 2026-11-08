@@ -131,6 +131,103 @@ public static class Indicators
     }
 
     /// <summary>
+    /// Suporte e resistência do pregão anterior. O pivô é a média do preço (máxima + mínima + fechamento) / 3,
+    /// a referência clássica do pregão; R1 e S1 são a primeira resistência e o primeiro suporte derivados dele.
+    /// </summary>
+    /// <returns>Nulo quando o histórico ainda não alcança o pregão anterior.</returns>
+    public static SessionLevels? PreviousSessionLevels(History h)
+    {
+        ArgumentNullException.ThrowIfNull(h);
+        var today = h.Current.Date;
+        DateOnly? previous = null;
+        decimal high = decimal.MinValue, low = decimal.MaxValue, close = 0m;
+
+        // Andando do presente para o passado, a primeira barra de outro dia é a ÚLTIMA do pregão anterior.
+        for (var i = 0; i < h.Count; i++)
+        {
+            var bar = h[i];
+            if (bar.Date == today)
+            {
+                continue;
+            }
+
+            if (previous is null)
+            {
+                previous = bar.Date;
+                close = bar.Close;
+            }
+            else if (bar.Date != previous)
+            {
+                break;
+            }
+
+            high = Math.Max(high, bar.High);
+            low = Math.Min(low, bar.Low);
+        }
+
+        if (previous is null)
+        {
+            return null;
+        }
+
+        var pivot = (high + low + close) / 3m;
+        return new SessionLevels(high, low, close, pivot, (2m * pivot) - low, (2m * pivot) - high);
+    }
+
+    /// <summary>
+    /// Intervalo de abertura: máxima e mínima dos primeiros minutos do pregão de hoje. É a faixa em que o
+    /// mercado decide o dia, e as suas bordas funcionam como suporte e resistência do próprio dia.
+    /// </summary>
+    /// <returns>
+    /// Nulo enquanto o intervalo não fechou (ele ainda pode crescer), em barras diárias, ou quando o histórico
+    /// começa no meio do dia — aí a barra mais antiga não é a abertura e a faixa sairia errada.
+    /// </returns>
+    public static (decimal High, decimal Low)? OpeningRange(History h, int minutes)
+    {
+        ArgumentNullException.ThrowIfNull(h);
+        if (minutes <= 0)
+        {
+            return null;
+        }
+
+        var today = h.Current.Date;
+        var oldestToday = -1;
+        for (var i = 0; i < h.Count && h[i].Date == today; i++)
+        {
+            if (h[i].Time is null)
+            {
+                return null;
+            }
+
+            oldestToday = i;
+        }
+
+        // Sem ver a virada do dia, não dá para afirmar que a barra mais antiga é a abertura do pregão.
+        if (oldestToday < 0 || oldestToday == h.Count - 1)
+        {
+            return null;
+        }
+
+        var limit = h[oldestToday].Time!.Value.AddMinutes(minutes);
+        decimal high = decimal.MinValue, low = decimal.MaxValue;
+        var closed = false;
+        for (var i = oldestToday; i >= 0; i--)
+        {
+            var bar = h[i];
+            if (bar.Time!.Value >= limit)
+            {
+                closed = true;
+                break;
+            }
+
+            high = Math.Max(high, bar.High);
+            low = Math.Min(low, bar.Low);
+        }
+
+        return closed && high > decimal.MinValue ? (high, low) : null;
+    }
+
+    /// <summary>
     /// ADX de Wilder: força da tendência (0 a 100), sem dizer a direção. Acima de 25, tendência definida.
     /// Calculado sobre uma janela de até 5 períodos de histórico.
     /// </summary>
@@ -205,3 +302,9 @@ public static class Indicators
         }
     }
 }
+
+/// <summary>
+/// Suporte e resistência de um pregão. <paramref name="Pivot"/> é a referência central do dia seguinte;
+/// acima dele o viés é comprador, abaixo é vendedor.
+/// </summary>
+public sealed record SessionLevels(decimal High, decimal Low, decimal Close, decimal Pivot, decimal R1, decimal S1);

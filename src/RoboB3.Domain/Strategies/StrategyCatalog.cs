@@ -9,6 +9,7 @@ public static class StrategyKeys
     public const string DonchianBreakout = "donchian-breakout";
     public const string RsiMeanReversion = "rsi-mean-reversion";
     public const string EmaVwap = "ema-vwap";
+    public const string LevelBreakout = "level-breakout";
     public const string Dunnigan = "dunnigan-pullback";
 }
 
@@ -121,6 +122,19 @@ public static class StrategyCatalog
                 new("endHhmm", "Entradas até (HHMM)", 1700, 900, 1800, [1700]),
             ],
             p => new EmaVwapStrategy(p.GetInt("fast"), p.GetInt("slow"), p.Get("stopPoints"), p.Get("targetPoints"), p.GetInt("startHhmm"), p.GetInt("endHhmm"))),
+        new(
+            StrategyKeys.LevelBreakout,
+            "Rompimento de suporte e resistência (intradiário)",
+            "Compra o rompimento da resistência do dia e vende o do suporte, a favor da VWAP. A resistência vem do intervalo de abertura, do pregão anterior ou do pivô. Use com day trade.",
+            [
+                new("nivel", "Referência: 0 abertura, 1 pregão anterior, 2 pivô", 0, 0, 2, [0, 1, 2]),
+                new("openingMinutes", "Minutos do intervalo de abertura", 30, 5, 180, [15, 30]),
+                new("stopAtr", "Stop (múltiplos de ATR)", 1.5m, 0.5m, 5, [1, 2]),
+                new("targetR", "Alvo (múltiplos do stop)", 2, 0.5m, 10, [1, 2, 3]),
+                new("endHhmm", "Entradas até (HHMM)", 1600, 900, 1800, [1600]),
+                new("adxMin", "ADX mínimo para entrar (0 = sem filtro)", 0, 0, 60, [0, 20]),
+            ],
+            p => new LevelBreakoutStrategy(p.GetInt("openingMinutes"), p.Get("stopAtr"), p.Get("targetR"), p.GetInt("nivel"), p.GetInt("endHhmm"), p.Get("adxMin"))),
         new(
             StrategyKeys.Dunnigan,
             "Pullback de Dunnigan (stop de entrada)",
