@@ -30,6 +30,9 @@ public sealed class LearningOptions
     [Range(1, 100)]
     public decimal MinKeptPercent { get; set; } = 20m;
 
+    /// <summary>O que o modelo tenta prever. Trocar isso muda o rótulo das operações, não as variáveis.</summary>
+    public Domain.Learning.LearningTarget Target { get; set; } = Domain.Learning.LearningTarget.ExcursaoFavoravel;
+
     /// <summary>Peso das operações reais/simuladas do diário em relação às de backtest.</summary>
     [Range(1, 20)]
     public float JournalWeight { get; set; } = 2f;

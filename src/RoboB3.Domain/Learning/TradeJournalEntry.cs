@@ -91,8 +91,16 @@ public sealed class TradeJournalEntry
 
     public bool IsWin => NetProfit > 0;
 
-    public LabeledExample? ToExample(float weight) =>
-        Features.Count == FeatureVector.Count
-            ? new LabeledExample(Symbol, EntryDate, ExitDate, new FeatureVector(Features), IsWin, ReturnPercent, weight)
+    public LabeledExample? ToExample(float weight, LearningTarget target = LearningTarget.Lucro)
+    {
+        if (Features.Count != FeatureVector.Count)
+        {
+            return null;
+        }
+
+        // O diário não guarda o motivo da saída; para o alvo que depende dele a operação fica de fora.
+        return TradeOutcome.IsWin(target, NetProfit, exitReason: null, MaePercent, MfePercent) is { } isWin
+            ? new LabeledExample(Symbol, EntryDate, ExitDate, new FeatureVector(Features), isWin, ReturnPercent, weight)
             : null;
+    }
 }

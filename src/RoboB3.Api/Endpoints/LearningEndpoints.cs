@@ -5,7 +5,7 @@ using RoboB3.Domain.Learning;
 
 namespace RoboB3.Api.Endpoints;
 
-public sealed record TrainRequest(string Strategy);
+public sealed record TrainRequest(string Strategy, Domain.Learning.LearningTarget? Target = null);
 
 public sealed record MetaModelDto(
     Guid Id,
@@ -70,7 +70,9 @@ internal static class LearningEndpoints
             await models.FindAsync(id, ct) is { } model ? Results.Ok(MetaModelDto.From(model)) : Results.NotFound());
 
         group.MapPost("/train", async (TrainRequest request, LearningService learning, CancellationToken ct) =>
-            MetaModelDto.From(await learning.TrainAsync(request.Strategy, ct)));
+            MetaModelDto.From(request.Target is { } target
+                ? await learning.TrainAsync(request.Strategy, target, ct)
+                : await learning.TrainAsync(request.Strategy, ct)));
 
         group.MapPost("/models/{id:guid}/analysis", async (Guid id, LearningService learning, IModelAnalyst analyst, CancellationToken ct) =>
             MetaModelDto.From(await learning.AnalyzeAsync(id, analyst, ct)));

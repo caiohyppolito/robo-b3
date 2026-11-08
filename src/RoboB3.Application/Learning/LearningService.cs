@@ -36,7 +36,11 @@ public sealed partial class LearningService(
     public const string Actor = "ia";
     private static readonly DateOnly HistoryStart = new(2000, 1, 1);
 
-    public async Task<MetaModel> TrainAsync(string strategyKey, CancellationToken cancellationToken)
+    public async Task<MetaModel> TrainAsync(string strategyKey, CancellationToken cancellationToken) =>
+        await TrainAsync(strategyKey, learningOptions.Value.Target, cancellationToken);
+
+    /// <param name="target">O que o modelo deve prever. Permite comparar rótulos sem reconfigurar o serviço.</param>
+    public async Task<MetaModel> TrainAsync(string strategyKey, LearningTarget target, CancellationToken cancellationToken)
     {
         var definition = StrategyCatalog.Get(strategyKey);
         if (definition.Key == StrategyKeys.BuyAndHold)
@@ -46,7 +50,7 @@ public sealed partial class LearningService(
 
         var options = learningOptions.Value;
         var series = await LoadSeriesAsync(cancellationToken);
-        var examples = await BuildExamplesAsync(definition, series, cancellationToken);
+        var examples = await BuildExamplesAsync(definition, series, target, cancellationToken);
         var now = clock.GetUtcNow();
 
         if (examples.Count == 0)
@@ -134,7 +138,7 @@ public sealed partial class LearningService(
         var definition = StrategyCatalog.Get(model.StrategyKey);
 
         var series = await LoadSeriesAsync(cancellationToken);
-        var worst = (await BuildExamplesAsync(definition, series, cancellationToken))
+        var worst = (await BuildExamplesAsync(definition, series, learningOptions.Value.Target, cancellationToken))
             .Where(e => e.EntryDate >= model.SplitDate && e.EntryDate <= model.ValidationTo)
             .OrderBy(e => e.ReturnPercent)
             .Take(8)
@@ -220,6 +224,7 @@ public sealed partial class LearningService(
     internal async Task<List<LabeledExample>> BuildExamplesAsync(
         StrategyDefinition definition,
         IReadOnlyList<AssetSeries> series,
+        LearningTarget target,
         CancellationToken cancellationToken)
     {
         // Para rotular sinais, os limites globais não devem interromper a geração de dados.
@@ -244,17 +249,23 @@ public sealed partial class LearningService(
 
                 foreach (var trade in result.Trades.Where(t => t.EntryFeatures is { Count: FeatureVector.Count }))
                 {
+                    // Sem rótulo, a operação não responde à pergunta do modelo e fica de fora do treino.
+                    if (TradeOutcome.IsWin(target, trade.NetProfit, trade.ExitReason, trade.MaePercent, trade.MfePercent) is not { } isWin)
+                    {
+                        continue;
+                    }
+
                     var key = (s.Instrument.Symbol, trade.EntryDate, trade.ExitDate, trade.EntryFeatures![^1]);
                     examples.TryAdd(key, new LabeledExample(
                         s.Instrument.Symbol, trade.EntryDate, trade.ExitDate, new FeatureVector(trade.EntryFeatures),
-                        trade.NetProfit > 0, trade.ReturnPercent));
+                        isWin, trade.ReturnPercent));
                 }
             }
         }
 
         var weight = learningOptions.Value.JournalWeight;
         var real = (await journal.ListByStrategyAsync(definition.Key, cancellationToken))
-            .Select(j => j.ToExample(weight))
+            .Select(j => j.ToExample(weight, target))
             .OfType<LabeledExample>();
 
         return examples.Values.Concat(real).OrderBy(e => e.EntryDate).ToList();

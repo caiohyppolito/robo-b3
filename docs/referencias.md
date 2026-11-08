@@ -109,3 +109,36 @@ rendeu R$ 518 e pagou R$ 2.160 de custos.
 
 Conclusão: dá para calibrar até bater a meta em um dia, mas a configuração encontrada é a forma daquele dia,
 não uma vantagem. A estratégia fica no catálogo **sem uso**.
+
+## Trocar o que a IA tenta prever (08/11/2026)
+
+O rótulo era "a operação deu lucro líquido". Ele junta na mesma resposta o stop, o alvo e o encerramento do
+pregão: uma operação zerada no fim do dia com um centavo de lucro contava igual a um alvo atingido. E não é a
+pergunta que um filtro de entradas precisa responder.
+
+Rótulo novo (`LearningTarget.ExcursaoFavoravel`): **a excursão favorável superou a adversa** — o preço andou
+mais a favor do que contra antes de sair. Usa o MAE/MFE que a Fase 5 já grava, vale para qualquer estratégia
+(não depende de ter alvo) e não muda com os parâmetros de stop e alvo, que o treino mistura.
+
+Treinando as mesmas estratégias, nos mesmos dados, com 49 ativos:
+
+| Estratégia | Rótulo | AUC | Acerto sem → com filtro | Sinais mantidos | Sharpe sem → com |
+|---|---|---|---|---|---|
+| Cruzamento de médias | lucro | 0,434 | 34,9% → **24,0%** | **10,1%** | −0,36 → −0,10 |
+| Cruzamento de médias | excursão | **0,501** | 69,9% → 69,6% | 88,3% | −0,36 → −0,36 |
+| Rompimento de canal | lucro | 0,486 | 28,9% → **25,0%** | **2,4%** | −0,37 → −0,33 |
+| Rompimento de canal | excursão | **0,506** | 60,8% → **62,0%** | 73,0% | −0,37 → −0,37 |
+| Reversão à média | lucro | 0,506 | 59,4% → 59,7% | 96,4% | −0,74 → −0,72 |
+| Reversão à média | excursão | **0,510** | 49,8% → **50,4%** | 51,3% | −0,74 → **−0,63** |
+
+O rótulo antigo produzia filtros **destrutivos**: vetavam 90% a 98% dos sinais e ainda assim pioravam o acerto.
+O novo mantém 51% a 88% dos sinais e não piora nada; em duas das três estratégias melhora um pouco.
+
+**Mas nenhuma AUC chega a 0,55**, então nada é promovido — e com 830 a 2.253 operações de validação (contra 156
+a 489 antes), o "0,50" agora é uma medida firme, não falta de amostra. Isso isola a causa: **o problema são as
+variáveis, não o rótulo.** As 14 são todas de preço diário do próprio ativo.
+
+O alvo `AlvoAntesDoStop` também foi implementado, mas não se aplica: as estratégias diárias não definem alvo,
+então nenhuma operação sai como "alvo" e não há o que aprender. Fica disponível para estratégias com alvo.
+
+O padrão passou a ser `ExcursaoFavoravel` (`Learning:Target` no appsettings).
