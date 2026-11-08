@@ -34,6 +34,16 @@ public sealed record CostModel
 
     public static CostModel Default { get; } = new(0m, 0.03m, 1m, 0.50m);
 
+    /// <summary>
+    /// Custo que varia com o tamanho, por unidade e por lado (um contrato futuro, uma ação).
+    /// A corretagem fica de fora porque é por ordem, não por unidade.
+    /// </summary>
+    public decimal VariableCostPerUnit(decimal unitNotional, bool isFuture) =>
+        isFuture ? FuturesFeePerContract : unitNotional * FeesPercent / 100m;
+
+    /// <summary>Piora de preço esperada ao executar o stop, em dinheiro por unidade.</summary>
+    public decimal SlippagePerUnit(decimal tickSize, decimal multiplier) => SlippageTicks * tickSize * multiplier;
+
     public decimal OrderCost(decimal notional, int quantity, bool isFuture) =>
         BrokeragePerOrder + (isFuture ? quantity * FuturesFeePerContract : notional * FeesPercent / 100m);
 

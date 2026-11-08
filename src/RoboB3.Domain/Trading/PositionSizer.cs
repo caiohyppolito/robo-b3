@@ -22,8 +22,9 @@ public static class PositionSizer
         decimal riskPerTradePercent,
         InstrumentSpec instrument,
         RiskLimits limits,
-        int contractsInOtherPositions = 0) =>
-        Explain(price, stopDistance, equity, riskPerTradePercent, instrument, limits, contractsInOtherPositions).Quantity;
+        int contractsInOtherPositions = 0,
+        CostModel? costs = null) =>
+        Explain(price, stopDistance, equity, riskPerTradePercent, instrument, limits, contractsInOtherPositions, costs).Quantity;
 
     public static SizingBreakdown Explain(
         decimal price,
@@ -32,7 +33,8 @@ public static class PositionSizer
         decimal riskPerTradePercent,
         InstrumentSpec instrument,
         RiskLimits limits,
-        int contractsInOtherPositions = 0)
+        int contractsInOtherPositions = 0,
+        CostModel? costs = null)
     {
         ArgumentNullException.ThrowIfNull(instrument);
         ArgumentNullException.ThrowIfNull(limits);
@@ -46,10 +48,26 @@ public static class PositionSizer
         long quantity = int.MaxValue;
         if (stopDistance is > 0)
         {
-            var byRisk = Math.Floor(equity * riskPerTradePercent / 100m / (stopDistance.Value * instrument.Multiplier));
+            // A perda planejada não é só a distância até o stop: entra o slippage da execução e as taxas de
+            // ida e volta. Sem isso, um stop acionado custa mais do que o risco autorizado.
+            var budget = equity * riskPerTradePercent / 100m;
+            var lossPerUnit = stopDistance.Value * instrument.Multiplier;
+            if (costs is not null)
+            {
+                budget -= 2m * costs.BrokeragePerOrder;
+                lossPerUnit += costs.SlippagePerUnit(instrument.TickSize, instrument.Multiplier)
+                    + (2m * costs.VariableCostPerUnit(price * instrument.Multiplier, instrument.IsFuture));
+            }
+
+            if (budget <= 0 || lossPerUnit <= 0)
+            {
+                return new SizingBreakdown(0, "O custo de ida e volta já consome o risco autorizado por operação.");
+            }
+
+            var byRisk = Math.Floor(budget / lossPerUnit);
             quantity = (long)Math.Min(int.MaxValue, byRisk);
-            parts.Add(string.Format(PtBr, "{0:C0} × {1:0.##}% ÷ ({2:0.##} de stop × {3:0.##}) = {4:N0} {5} pelo risco",
-                equity, riskPerTradePercent, stopDistance.Value, instrument.Multiplier, byRisk, unit));
+            parts.Add(string.Format(PtBr, "{0:C0} × {1:0.##}% ÷ ({2:0.##} de perda por {3}, já com custos) = {4:N0} {5} pelo risco",
+                equity, riskPerTradePercent, lossPerUnit, instrument.IsFuture ? "contrato" : "ação", byRisk, unit));
         }
         else
         {

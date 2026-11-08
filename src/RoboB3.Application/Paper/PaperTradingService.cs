@@ -588,7 +588,7 @@ public sealed partial class PaperTradingService(
             : string.Empty;
 
         var otherContracts = cycle.Positions.Where(p => p.IsFuture).Sum(p => p.Quantity);
-        var sizing = PositionSizer.Explain(price, stopDistance, equity, options.RiskPerTradePercent, instrument, cycle.Limits, otherContracts);
+        var sizing = PositionSizer.Explain(price, stopDistance, equity, options.RiskPerTradePercent, instrument, cycle.Limits, otherContracts, backtestOptions.Value.Costs());
         var quantity = sizing.Quantity;
         decision.SetSizing(equityNote + sizing.Explanation);
         if (quantity <= 0)

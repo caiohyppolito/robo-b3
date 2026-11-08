@@ -222,3 +222,39 @@ perdem dinheiro. Para cada R$ 1,00 ganho, R$ 1,39 perdido.
 **A IA funciona e o que ela descobriu é que essa estratégia não deve ser operada.** O ganho dela vem de fazer
 o robô operar menos, não de operar melhor — e o limite desse raciocínio é não operar, que rende os 9,78% do
 CDI e ganha das duas colunas. O modelo foi aposentado e `MinKeptPercent` continua em 20%.
+
+## O diagnóstico que fecha a pesquisa: não há vantagem bruta (08/11/2026)
+
+Hipótese testada: as estratégias perdem por excesso de custo, não por falta de vantagem. Se fosse verdade,
+zerar os custos deixaria o fator de lucro acima de 1 e a solução seria operar menos e maior.
+
+WIN em 5 minutos, 802 pregões, day trade, as seis estratégias:
+
+| Estratégia | Fator de lucro COM custo | **Fator de lucro SEM custo** | Operações |
+|---|---|---|---|
+| Cruzamento de médias | 0,95 | **1,03** | 1.144 |
+| Toque no nível | 0,95 | **1,01** | 2.420 |
+| Rompimento de canal | 0,95 | **1,01** | 1.572 |
+| Reversão à média | 0,81 | **1,00** | 4.913 |
+| Rompimento de nível | 0,91 | **0,96** | 1.576 |
+| EMA × SMA com VWAP | 0,68 | **0,86** | 2.340 |
+
+**A hipótese está errada.** Mesmo sem pagar nada — sem corretagem, sem emolumentos, sem slippage — nenhuma
+passa de 1,03, e duas perdem. Fator de lucro 1,00 significa ganho bruto igual à perda bruta: nenhuma vantagem.
+
+O custo não é a causa; é o que transforma um empate em prejuízo. Não adianta operar menos, operar maior,
+escolher outro alvo ou outro stop: **as regras de entrada não extraem nada do mercado neste tempo gráfico.**
+
+### Correção do dimensionamento
+
+Na mesma apuração ficou claro que o `PositionSizer` calculava a perda planejada só como distância até o stop
+vezes o valor do ponto, sem slippage nem taxas. A perda real num stop era maior que o risco autorizado.
+
+Corrigido: a perda por unidade passa a incluir o slippage de execução e as taxas de ida e volta, e a
+corretagem fixa sai do orçamento antes da divisão. No WIN com stop de 100 pontos, o tamanho cai de 50 para 45
+contratos a cada R$ 1.000 de risco.
+
+Nos backtests de WIN os números **não mudaram**, porque o teto de 2 contratos futuros é menor que os dois
+resultados: `min(50, 2) = min(45, 2) = 2`. A correção vale para ações, onde não há teto de unidades, e passa a
+valer no WIN quando o teto subir. Confirma também o que já havíamos notado: nesse tamanho de conta, os limites
+percentuais são decorativos e quem segura o risco é o teto de contratos.
