@@ -142,3 +142,45 @@ O alvo `AlvoAntesDoStop` também foi implementado, mas não se aplica: as estrat
 então nenhuma operação sai como "alvo" e não há o que aprender. Fica disponível para estratégias com alvo.
 
 O padrão passou a ser `ExcursaoFavoravel` (`Learning:Target` no appsettings).
+
+## Modelos públicos de WIN/WDO: procurados, nenhum aproveitável (08/11/2026)
+
+| Projeto | Commit | Licença | O que mede | Resultado do próprio autor |
+|---|---|---|---|---|
+| AlexPMendonca/lara-ml-trading | `ba3f319` | **sem licença** | XGBoost para WIN M5 via MT5 | **AUC 0,99 no treino, 0,53 no teste.** AUC isolada de cada variável entre 0,52 e 0,55; duas trocam de sinal entre treino e teste |
+| ruiluucas/backtest-analysis | `3305de6` | sem licença | OLS: que condições precedem operação vencedora (WIN M5, 2020–2023) | **R² negativo (−0,206)** com divisão temporal; o 0,546 original vinha de `train_test_split` aleatório e não se reproduziu |
+
+Dois esforços independentes, no mesmo ativo e tempo gráfico, chegaram a nenhum poder preditivo — e ambos
+documentam isso com honestidade. O primeiro conclui: "as features atuais carregam pouca informação sobre o
+resultado da operação". O segundo encontrou e corrigiu o mesmo vazamento de `train_test_split` que achamos no
+`bot-mini-indice`. **Não há modelo pronto para reusar, e nenhum dos dois tem licença.**
+
+O `lara-ml-trading` também faz a busca de filtros que nós fazemos: 3.969 combinações, a melhor transforma
+−4.250 em +3.860 pontos **nos mesmos 10 dias em que foi escolhida, sem custos**. O próprio autor diz que com
+tantas tentativas o resultado é esperado mesmo sem vantagem. É exatamente o que medimos na calibração de 2%.
+
+## Variáveis novas e modelo em 5 minutos (08/11/2026)
+
+`FeatureVector` passou de 14 para 19 variáveis: ADX, dia da semana, hora do pregão, distância da VWAP e
+posição no intervalo de abertura. As quatro intradiárias ficam neutras em barra diária. A IA também passou a
+poder treinar em barras de minutos (`timeframe` no treino), com os futuros no lugar das ações.
+
+| | AUC diária (19 var.) | AUC em 5 min | Validação em 5 min |
+|---|---|---|---|
+| Cruzamento de médias | 0,501 | 0,568 | 174 |
+| Rompimento de canal | **0,521** (era 0,506) | 0,519 | 198 |
+| Reversão à média | 0,505 | 0,494 | 95 |
+| EMA × SMA com VWAP | — | **0,719** | 144 |
+| Rompimento de nível | — | 0,577 | 161 |
+| Toque no nível | — | 0,595 | 168 |
+
+**E aqui apareceu um defeito sério.** Com esses números, a política promoveu dois modelos. Mas 0,568 em 174
+operações tem intervalo de confiança de 95% entre **0,48 e 0,66**: cruza o limiar de 0,55 e cruza o acaso.
+A regra exigia apenas `MinValidationExamples = 15`, que é cego ao tamanho da amostra.
+
+A política passou a exigir que o **piso do intervalo** supere o mínimo, não o valor medido. Com isso os dois
+foram recusados, e os que já estavam ativos foram aposentados. Também foi criado o endpoint de aposentar um
+modelo por decisão humana, que não existia (havia só reativar).
+
+O único com AUC estatisticamente sólida é o **EMA × SMA com VWAP: 0,719 em 144 operações, piso 0,63**. Ele é
+recusado por outro motivo — filtraria 83% dos sinais. É a única pista real até agora e merece mais dados.

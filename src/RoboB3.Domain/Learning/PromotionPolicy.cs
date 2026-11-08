@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace RoboB3.Domain.Learning;
 
 /// <summary>Resultado econômico fora da amostra: Sharpe médio dos ativos com e sem o filtro.</summary>
@@ -15,6 +17,22 @@ public sealed record PromotionPolicy(
     decimal MinSharpeImprovement = 0.05m,
     decimal MinKeptPercent = 20m)
 {
+    /// <summary>
+    /// Piso do intervalo de confiança de 95% da AUC (aproximação de Hanley-McNeil). Com poucas operações a
+    /// AUC medida oscila muito: 0,60 em 150 operações pode ser 0,51 na realidade. Promover pelo valor medido
+    /// transformaria ruído em modelo ativo.
+    /// </summary>
+    public static double AucLowerBound(double auc, int examples)
+    {
+        if (examples <= 1)
+        {
+            return 0d;
+        }
+
+        var error = 1.2d * Math.Sqrt(auc * (1d - auc) / examples);
+        return Math.Max(0d, auc - (1.96d * error));
+    }
+
     public PromotionDecision Decide(ValidationReport validation, EconomicTest economics)
     {
         ArgumentNullException.ThrowIfNull(validation);
@@ -31,6 +49,11 @@ public sealed record PromotionPolicy(
         else if (validation.Auc < MinAuc)
         {
             rejection = $"AUC {validation.Auc:F2} abaixo de {MinAuc:F2}: o modelo não separa acertos de erros melhor que o acaso.";
+        }
+        else if (AucLowerBound(validation.Auc, validation.Examples) is var floor && floor < MinAuc)
+        {
+            rejection = string.Create(CultureInfo.InvariantCulture,
+                $"AUC {validation.Auc:F2} em apenas {validation.Examples} operações: com essa amostra o valor real pode ser {floor:F2}, abaixo de {MinAuc:F2}. Sem operações suficientes, a medida não distingue vantagem de sorte.");
         }
         else if (validation.KeptPercent < MinKeptPercent)
         {

@@ -5,7 +5,9 @@ using RoboB3.Domain.Learning;
 
 namespace RoboB3.Api.Endpoints;
 
-public sealed record TrainRequest(string Strategy, Domain.Learning.LearningTarget? Target = null);
+public sealed record RetireRequest(string Reason);
+
+public sealed record TrainRequest(string Strategy, Domain.Learning.LearningTarget? Target = null, Domain.MarketData.Timeframe? Timeframe = null);
 
 public sealed record MetaModelDto(
     Guid Id,
@@ -70,15 +72,20 @@ internal static class LearningEndpoints
             await models.FindAsync(id, ct) is { } model ? Results.Ok(MetaModelDto.From(model)) : Results.NotFound());
 
         group.MapPost("/train", async (TrainRequest request, LearningService learning, CancellationToken ct) =>
-            MetaModelDto.From(request.Target is { } target
-                ? await learning.TrainAsync(request.Strategy, target, ct)
-                : await learning.TrainAsync(request.Strategy, ct)));
+            MetaModelDto.From(await learning.TrainAsync(
+                request.Strategy,
+                request.Target,
+                request.Timeframe ?? Domain.MarketData.Timeframe.D1,
+                ct)));
 
         group.MapPost("/models/{id:guid}/analysis", async (Guid id, LearningService learning, IModelAnalyst analyst, CancellationToken ct) =>
             MetaModelDto.From(await learning.AnalyzeAsync(id, analyst, ct)));
 
         group.MapGet("/models/{id:guid}/drift", async (Guid id, LearningService learning, IPaperRepository paper, CancellationToken ct) =>
             await learning.CheckDriftAsync(id, paper, ct));
+
+        group.MapPost("/models/{id:guid}/retire", async (Guid id, RetireRequest request, LearningService learning, HttpContext http, CancellationToken ct) =>
+            MetaModelDto.From(await learning.RetireAsync(id, http.Actor(), request.Reason, ct)));
 
         group.MapPost("/models/{id:guid}/reactivate", async (Guid id, LearningService learning, HttpContext http, CancellationToken ct) =>
             MetaModelDto.From(await learning.ReactivateAsync(id, http.Actor(), ct)));

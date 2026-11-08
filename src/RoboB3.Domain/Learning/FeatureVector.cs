@@ -6,13 +6,18 @@ namespace RoboB3.Domain.Learning;
 /// <summary>Contexto de mercado no momento de um sinal, usado pela IA para estimar a chance de acerto.</summary>
 public sealed record FeatureVector
 {
-    public const int Count = 14;
+    public const int Count = 19;
 
     public static IReadOnlyList<string> Names { get; } =
     [
         "retorno_1d", "retorno_5d", "retorno_20d", "volatilidade_20d", "atr_pct",
         "rsi_14", "dist_media_20", "dist_media_50", "dist_media_200", "inclinacao_media_50",
-        "posicao_no_canal_20", "volume_relativo", "queda_desde_maxima_200", "direcao",
+        "posicao_no_canal_20", "volume_relativo", "queda_desde_maxima_200",
+        // Regime e contexto do dia. Em barra diária as quatro intradiárias ficam neutras.
+        "adx_14", "dia_da_semana", "hora_do_dia", "dist_vwap", "posicao_intervalo_abertura",
+        // "direcao" fica SEMPRE por último: o treino usa a última variável para distinguir
+        // compra de venda na mesma data ao deduplicar operações da grade de parâmetros.
+        "direcao",
     ];
 
     public FeatureVector(IReadOnlyList<float> values)
@@ -72,6 +77,11 @@ public static class FeatureExtractor
             range > 0 ? (float)Math.Clamp((close - low20) / range, -1m, 2m) : 0.5f,
             VolumeRatio(history, 20),
             Ratio(close, Indicators.HighestHigh(history, 200)) - 1f,
+            (float)(Indicators.Adx(history, 14) / 100m),
+            ((float)(int)history.Current.Date.DayOfWeek - 3f) / 2f,
+            HourOfDay(history),
+            DistanceToVwap(history),
+            PositionInOpeningRange(history),
             (float)(int)direction,
         };
 
@@ -79,6 +89,37 @@ public static class FeatureExtractor
     }
 
     private static float Return(History h, int bars) => Ratio(h[0].Close, h[bars].Close) - 1f;
+
+    /// <summary>Hora do pregão normalizada entre 0 (abertura) e 1 (fechamento). Zero em barra diária.</summary>
+    private static float HourOfDay(History h)
+    {
+        if (h.Current.Time is not { } time)
+        {
+            return 0f;
+        }
+
+        var local = MarketData.B3Calendar.LocalTime(time);
+        var minutes = (local.Hour * 60) + local.Minute;
+        return (float)Math.Clamp((minutes - 600) / 480d, 0d, 1d);
+    }
+
+    /// <summary>Distância do fechamento até a VWAP do dia, em fração do preço. Zero em barra diária.</summary>
+    private static float DistanceToVwap(History h) =>
+        Indicators.SessionVwap(h) is { } vwap && vwap > 0
+            ? (float)((h.Current.Close / vwap) - 1m)
+            : 0f;
+
+    /// <summary>Onde o preço está dentro do intervalo de abertura: 0 na borda de baixo, 1 na de cima.</summary>
+    private static float PositionInOpeningRange(History h)
+    {
+        if (Indicators.OpeningRange(h, 30) is not { } range)
+        {
+            return 0.5f;
+        }
+
+        var size = range.High - range.Low;
+        return size > 0 ? (float)Math.Clamp((h.Current.Close - range.Low) / size, -1m, 2m) : 0.5f;
+    }
 
     private static float Ratio(decimal a, decimal b) => b == 0 ? 0f : (float)(a / b);
 

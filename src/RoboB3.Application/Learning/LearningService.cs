@@ -40,7 +40,15 @@ public sealed partial class LearningService(
         await TrainAsync(strategyKey, learningOptions.Value.Target, cancellationToken);
 
     /// <param name="target">O que o modelo deve prever. Permite comparar rótulos sem reconfigurar o serviço.</param>
-    public async Task<MetaModel> TrainAsync(string strategyKey, LearningTarget target, CancellationToken cancellationToken)
+    public async Task<MetaModel> TrainAsync(string strategyKey, LearningTarget target, CancellationToken cancellationToken) =>
+        await TrainAsync(strategyKey, target, Timeframe.D1, cancellationToken);
+
+    /// <summary>Treina usando o alvo configurado quando nenhum é informado.</summary>
+    public async Task<MetaModel> TrainAsync(string strategyKey, LearningTarget? target, Timeframe timeframe, CancellationToken cancellationToken) =>
+        await TrainAsync(strategyKey, target ?? learningOptions.Value.Target, timeframe, cancellationToken);
+
+    /// <param name="timeframe">Tempo gráfico das barras de treino. Precisa ser o mesmo em que o robô vai operar.</param>
+    public async Task<MetaModel> TrainAsync(string strategyKey, LearningTarget target, Timeframe timeframe, CancellationToken cancellationToken)
     {
         var definition = StrategyCatalog.Get(strategyKey);
         if (definition.Key == StrategyKeys.BuyAndHold)
@@ -49,8 +57,8 @@ public sealed partial class LearningService(
         }
 
         var options = learningOptions.Value;
-        var series = await LoadSeriesAsync(cancellationToken);
-        var examples = await BuildExamplesAsync(definition, series, target, cancellationToken);
+        var series = await LoadSeriesAsync(timeframe, cancellationToken);
+        var examples = await BuildExamplesAsync(definition, series, target, timeframe != Timeframe.D1, cancellationToken);
         var now = clock.GetUtcNow();
 
         if (examples.Count == 0)
@@ -138,7 +146,7 @@ public sealed partial class LearningService(
         var definition = StrategyCatalog.Get(model.StrategyKey);
 
         var series = await LoadSeriesAsync(cancellationToken);
-        var worst = (await BuildExamplesAsync(definition, series, learningOptions.Value.Target, cancellationToken))
+        var worst = (await BuildExamplesAsync(definition, series, learningOptions.Value.Target, flattenAtDayEnd: false, cancellationToken))
             .Where(e => e.EntryDate >= model.SplitDate && e.EntryDate <= model.ValidationTo)
             .OrderBy(e => e.ReturnPercent)
             .Take(8)
@@ -181,6 +189,30 @@ public sealed partial class LearningService(
     /// <summary>
     /// Volta para um modelo aposentado (rollback), por decisão humana. O modelo ativo da estratégia, se houver, é aposentado.
     /// </summary>
+    /// <summary>
+    /// Aposenta um modelo ativo por decisão humana. O robô volta a operar a estratégia sem filtro, que é o
+    /// comportamento seguro: a IA só pode vetar entradas, então tirá-la nunca abre risco novo.
+    /// </summary>
+    public async Task<MetaModel> RetireAsync(Guid modelId, string actor, string reason, CancellationToken cancellationToken)
+    {
+        var model = await models.FindAsync(modelId, cancellationToken) ?? throw new DomainException("Modelo não encontrado.");
+        if (model.Status != MetaModelStatus.Active)
+        {
+            throw new DomainException("Só um modelo ativo pode ser aposentado.");
+        }
+
+        var now = clock.GetUtcNow();
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            throw new DomainException("Informe o motivo da aposentadoria: ele fica na auditoria.");
+        }
+
+        model.Retire(reason, now);
+        audit.Record(new AuditEntry("ia.modelo-aposentado", actor, $"{model.StrategyKey} {model.Id}: {reason}", now));
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        return model;
+    }
+
     public async Task<MetaModel> ReactivateAsync(Guid modelId, string actor, CancellationToken cancellationToken)
     {
         var model = await models.FindAsync(modelId, cancellationToken) ?? throw new DomainException("Modelo não encontrado.");
@@ -225,12 +257,13 @@ public sealed partial class LearningService(
         StrategyDefinition definition,
         IReadOnlyList<AssetSeries> series,
         LearningTarget target,
+        bool flattenAtDayEnd,
         CancellationToken cancellationToken)
     {
         // Para rotular sinais, os limites globais não devem interromper a geração de dados.
         var labelingSettings = new BacktestSettings(
             100_000m, 1m, new RiskLimits(100m, 100m, 100m, 5, 2), backtestOptions.Value.Costs(),
-            backtestOptions.Value.RiskFreeRatePercent, applyTaxes: false);
+            backtestOptions.Value.RiskFreeRatePercent, applyTaxes: false, flattenAtDayEnd: flattenAtDayEnd);
 
         var examples = new Dictionary<(string, DateOnly, DateOnly, float), LabeledExample>();
         foreach (var s in series)
@@ -271,18 +304,27 @@ public sealed partial class LearningService(
         return examples.Values.Concat(real).OrderBy(e => e.EntryDate).ToList();
     }
 
-    internal async Task<IReadOnlyList<AssetSeries>> LoadSeriesAsync(CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<AssetSeries>> LoadSeriesAsync(CancellationToken cancellationToken) =>
+        await LoadSeriesAsync(Timeframe.D1, cancellationToken);
+
+    /// <summary>
+    /// Em barras diárias aprende com as ações e ETFs; em barras de minutos, com os futuros, que são os
+    /// únicos com histórico intradiário e os únicos que o robô opera nesse tempo gráfico.
+    /// </summary>
+    internal async Task<IReadOnlyList<AssetSeries>> LoadSeriesAsync(Timeframe timeframe, CancellationToken cancellationToken)
     {
         var today = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime);
-        var tradable = (await assets.ListAsync(onlyActive: true, cancellationToken))
-            .Where(a => a.DailyDataSymbol is not null && a.AssetClass is AssetClass.Stock or AssetClass.Etf);
+        var all = await assets.ListAsync(onlyActive: true, cancellationToken);
+        var tradable = timeframe == Timeframe.D1
+            ? all.Where(a => a.DailyDataSymbol is not null && a.AssetClass is AssetClass.Stock or AssetClass.Etf)
+            : all.Where(a => a.AssetClass is AssetClass.Future);
 
         var series = new List<AssetSeries>();
         foreach (var asset in tradable)
         {
             try
             {
-                var (_, bars) = await backtests.LoadBarsAsync(asset.Symbol, HistoryStart, today, cancellationToken);
+                var (_, bars) = await backtests.LoadBarsAsync(asset.Symbol, HistoryStart, today, cancellationToken, timeframe);
                 series.Add(new AssetSeries(InstrumentSpec.For(asset), bars));
             }
             catch (DomainException)

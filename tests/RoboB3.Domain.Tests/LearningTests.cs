@@ -92,7 +92,9 @@ public class LearningTests
     public void Politica_promove_so_com_evidencia_fora_da_amostra()
     {
         var policy = new PromotionPolicy();
-        var good = new ValidationReport(40, 0.62, 45, 55, 0.2m, 0.8m, 60);
+        // 400 operações: amostra suficiente para o piso do intervalo de confiança da AUC 0,62 ficar acima
+        // de 0,55. Com as 40 de antes o mesmo valor poderia ser 0,44 na realidade.
+        var good = new ValidationReport(400, 0.62, 45, 55, 0.2m, 0.8m, 60);
 
         Assert.True(policy.Decide(good, new EconomicTest(0.40m, 0.60m, null)).PromoteCandidate);
         Assert.False(policy.Decide(good, new EconomicTest(0.40m, 0.42m, null)).PromoteCandidate);
@@ -105,7 +107,9 @@ public class LearningTests
     public void Politica_substitui_ou_aposenta_o_modelo_atual()
     {
         var policy = new PromotionPolicy();
-        var good = new ValidationReport(40, 0.62, 45, 55, 0.2m, 0.8m, 60);
+        // 400 operações: amostra suficiente para o piso do intervalo de confiança da AUC 0,62 ficar acima
+        // de 0,55. Com as 40 de antes o mesmo valor poderia ser 0,44 na realidade.
+        var good = new ValidationReport(400, 0.62, 45, 55, 0.2m, 0.8m, 60);
 
         var better = policy.Decide(good, new EconomicTest(0.40m, 0.70m, ChampionSharpe: 0.55m));
         Assert.True(better.PromoteCandidate);
