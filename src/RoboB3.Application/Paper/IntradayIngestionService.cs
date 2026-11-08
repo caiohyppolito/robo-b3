@@ -18,7 +18,19 @@ public sealed partial class IntradayIngestionService(
     public const int InitialBars = 20_000;
     public const int IncrementalBars = 600;
 
-    public async Task<int> IngestAsync(CancellationToken cancellationToken)
+    /// <summary>
+    /// Teto do que o MetaTrader entrega de uma vez em M5. Acima disso ele devolve vazio em vez do que tem.
+    /// </summary>
+    public const int MaxBackfillBars = 90_000;
+
+    public async Task<int> IngestAsync(CancellationToken cancellationToken) =>
+        await IngestAsync(backfillBars: null, cancellationToken);
+
+    /// <param name="backfillBars">
+    /// Quantas barras buscar, ignorando o que já está gravado. Serve para alongar o histórico de uma vez;
+    /// as barras repetidas são absorvidas pela gravação, que atualiza em vez de duplicar.
+    /// </param>
+    public async Task<int> IngestAsync(int? backfillBars, CancellationToken cancellationToken)
     {
         if (!(await feed.GetStatusAsync(cancellationToken)).Connected)
         {
@@ -40,8 +52,11 @@ public sealed partial class IntradayIngestionService(
 
             try
             {
-                var last = await candles.GetLastOpenTimeAsync(symbol, timeframe, cancellationToken);
-                var history = await feed.GetHistoryAsync(asset, timeframe, last is null ? InitialBars : IncrementalBars, cancellationToken);
+                var last = backfillBars is null ? await candles.GetLastOpenTimeAsync(symbol, timeframe, cancellationToken) : null;
+                var bars = backfillBars is { } requested
+                    ? Math.Clamp(requested, IncrementalBars, MaxBackfillBars)
+                    : last is null ? InitialBars : IncrementalBars;
+                var history = await feed.GetHistoryAsync(asset, timeframe, bars, cancellationToken);
                 saved += await candles.UpsertAsync(history, cancellationToken);
             }
             catch (HttpRequestException ex)

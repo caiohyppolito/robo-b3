@@ -135,6 +135,10 @@ internal static class PaperEndpoints
 
         app.MapGet("/api/market/watch", (MarketWatchService service, CancellationToken ct) => service.GetAsync(ct)).WithTags("Operação");
 
+        app.MapPost("/api/market/backfill", async (
+            Application.Paper.IntradayIngestionService ingestion, CancellationToken ct, int bars = 60_000) =>
+            new { Saved = await ingestion.IngestAsync(bars, ct) }).WithTags("Operação");
+
         app.MapGet("/api/feed/status", (IMarketDataFeed feed, CancellationToken ct) => feed.GetStatusAsync(ct)).WithTags("Operação");
 
         var group = app.MapGroup("/api/paper").WithTags("Operação");
