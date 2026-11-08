@@ -365,7 +365,8 @@ public sealed class BacktestEngine
         var isBuy = order.Target == PositionDirection.Long;
         var price = _settings.Costs.Fill(referencePrice, isBuy, _instrument.TickSize);
         var equity = _cash;
-        var quantity = PositionSizer.Size(price, order.StopDistance, equity, _settings.RiskPerTradePercent, _instrument, _settings.Limits, costs: _settings.Costs);
+        var quantity = PositionSizer.Size(price, order.StopDistance, equity, _settings.RiskPerTradePercent, _instrument, _settings.Limits,
+            costs: _settings.Costs, holdsOvernight: !_settings.FlattenAtDayEnd);
         if (quantity <= 0)
         {
             _events.Add(new BacktestEvent(bar.Date, "Entrada ignorada: tamanho calculado menor que um lote."));

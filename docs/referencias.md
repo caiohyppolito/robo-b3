@@ -258,3 +258,119 @@ Nos backtests de WIN os números **não mudaram**, porque o teto de 2 contratos 
 resultados: `min(50, 2) = min(45, 2) = 2`. A correção vale para ações, onde não há teto de unidades, e passa a
 valer no WIN quando o teto subir. Confirma também o que já havíamos notado: nesse tamanho de conta, os limites
 percentuais são decorativos e quem segura o risco é o teto de contratos.
+
+## Sobreajuste medido: PBO e Sharpe Deflacionado (08/11/2026)
+
+Até aqui o projeto **gravava** quantas combinações foram testadas (`ResearchExperiment.Trials`) e nunca
+descontava nada por isso. A frase "não há vantagem" era conclusão minha a partir de fatores de lucro; agora é
+um número.
+
+Portado do **InvestBot** (projeto do mesmo autor, identificadores traduzidos para a convenção deste
+repositório), em `RoboB3.Domain/Backtesting/BacktestOverfitting.cs`:
+
+- **PBO por CSCV** — probabilidade de sobreajuste. A comparação de estratégias escolhe parâmetros dentro da
+  amostra e mede fora, o que é honesto mas depende de **um** corte: quando as duas metades são regimes
+  diferentes, o que se mede é a troca de regime. O CSCV parte a série em 8 blocos mensais e avalia **todas** as
+  C(8,4) = 70 maneiras de usar metade dentro e metade fora. PBO é a fração das partições em que a vencedora
+  dentro da amostra ficou **abaixo da mediana** fora dela.
+- **Sharpe Deflacionado** — qual Sharpe o acaso entrega no melhor de N tentativas, e se o observado passa
+  disso. Corrige pela assimetria e pela curtose, porque o erro padrão do Sharpe depende das duas.
+
+Métodos de Bailey, Borwein, López de Prado e Zhu (2015) e de Bailey e López de Prado (2014); erro padrão de
+Mertens (2002). Endpoint `POST /api/backtests/overfitting`.
+
+### O resultado na nossa grade: WIN M5, 802 pregões, 37 meses, day trade
+
+| estratégia | células | PBO | logit mediano | Sharpe mensal | limiar do acaso | ops | líquido |
+|---|---|---|---|---|---|---|---|
+| Pullback de Dunnigan | 8 | 0,000 | +2,079 | −0,423 | 0,311 | 410 | −R$ 6.124 |
+| Reversão à média (RSI) | 12 | 0,100 | +2,485 | −0,486 | 0,202 | 2.287 | −R$ 14.059 |
+| Toque no nível | 54 | 0,386 | +0,109 | −0,082 | 0,402 | 1.253 | −R$ 4.928 |
+| EMA × SMA com VWAP | 8 | 0,529 | −0,223 | −1,082 | 0,224 | 1.675 | −R$ 16.638 |
+| **Rompimento de canal** | 16 | **0,557** | −0,118 | +0,062 | 0,170 | 1.079 | **+R$ 3.034** |
+| **Cruzamento de médias** | 24 | **0,657** | −0,405 | +0,252 | 0,298 | 295 | **+R$ 7.275** |
+| Rompimento de nível | 72 | **0,900** | −0,907 | −0,021 | 0,291 | 767 | −R$ 730 |
+
+**A leitura que importa, e ela é desconfortável: as duas únicas estratégias que ganharam dinheiro são as duas
+com o pior PBO.** Cruzamento de médias (+R$ 7.275) tem PBO 0,657 e Sharpe mensal observado de 0,252 contra
+**0,298** que o acaso entrega no melhor de 24 tentativas — o observado **não passa do limiar**, e a
+probabilidade de o Sharpe verdadeiro ser positivo é **0,384**. Rompimento de canal (+R$ 3.034): 0,062 contra
+0,170, probabilidade **0,257**. Exatamente onde há dinheiro, a escolha dos parâmetros é ruído ou pior.
+
+É também a explicação retroativa do episódio em que o `ema-vwap` apareceu bem fora da amostra: com um corte
+único, a janela decide. Com 70 partições, não há onde se esconder.
+
+### Como NÃO ler esta tabela
+
+PBO baixo **não é bom resultado**. Dunnigan dá 0,000 e Reversão à média 0,100, e as duas perdem em todas as
+células: a escolha é "estável" porque está ordenando perdedoras consistentes. O PBO só desconta um resultado
+**positivo** — para um negativo ele não diz nada de útil. E o PBO não entra na conta das combinações
+descartadas antes de montar a matriz: a grade medida tem de ser a grade inteira.
+
+O `level-breakout`, com 72 células e PBO 0,900, é o caso de livro: grade grande sobre estratégia sem vantagem,
+escolhendo justamente o que não se repete.
+
+### Calibração do medidor
+
+Uma matriz de ruído puro sozinha **não** calibra nada — ela cai em qualquer lugar entre 0,2 e 0,8, porque as
+duas metades são complementares e o que sobra numa falta na outra. A primeira versão do teste usava uma matriz
+só e deu **0,986**, que eu quase li como defeito do código. A média sobre 20 matrizes independentes
+(congruente linear com semente fixa mais Box-Muller) fica dentro de 0,35–0,65, que é a calibração que
+interessa. O teste está em `BacktestOverfittingTests`.
+
+## Reserva de gap no dimensionamento (08/11/2026)
+
+O `PositionSizer` já descontava slippage e taxas, mas supunha que **o stop executa no preço do stop**. Quem
+atravessa a noite não executa no preço do stop: o mercado abre longe. Medido na nossa própria base — gap
+adverso para quem está comprado é `(fechamento anterior − abertura) / fechamento anterior`, contado só quando
+positivo:
+
+| série | gaps adversos | p50 | **p90** | p95 | p99 |
+|---|---|---|---|---|---|
+| WIN (overnight, 801 noites) | 374 | 0,207% | **0,614%** | 0,875% | 1,656% |
+| Ações D1 (todas) | 23.348 | 0,499% | **1,497%** | 2,169% | 4,371% |
+| ETFs D1 (todos) | 2.091 | 0,352% | **1,064%** | 1,411% | 2,261% |
+
+O InvestBot mediu a PETR4 em 2,225% por outro caminho de dado; aqui ela dá 2,284%. Duas medições
+independentes concordando.
+
+**O pior caso está no nosso banco:** em 26/10/2026 o WIN fechou a 208.240 e abriu a 177.215 — **31.025
+pontos, 14,9%**, R$ 6.205 por contrato. Com os 2 contratos do teto: R$ 12.410, **12,4% de uma conta de
+R$ 100.000**, contra o limite declarado de 5% de drawdown.
+
+`InstrumentSpec.OvernightGapReservePercent` declara a reserva **por segmento**, no p90 medido (futuro 0,61%,
+ETF 1,06%, ação 1,50%), e ela entra na perda por unidade **só quando a posição pode virar o dia**. Em day
+trade o gap não acontece, e cobrar a reserva ali reduziria o tamanho por um risco que não existe.
+
+Efeito medido: uma ação a R$ 101 com stop de R$ 5 cai de **200 para 153 ações** a cada R$ 1.000 de risco. No
+WIN a 190.000 pontos com stop de 500 pontos, de 10 para **3** contratos — a reserva de 1.159 pontos é mais que
+o dobro do stop.
+
+### O que isto é, e o que não é
+
+**Não melhora resultado.** O ranking D1 depois da mudança continua o mesmo: todas as estratégias que operaram
+ficam entre 10,4% e 11,7% em três anos, contra **12,49% do CDI com o robô parado**. A reserva reduz a chance
+de uma noite furar o teto de drawdown, que é outra coisa — e é a que importa mais, porque este robô não tem
+vantagem demonstrada para compensar um buraco desses.
+
+É um **p90 de propósito**, não um pior caso. Nomes individuais passam disso (MGLU3 tem p90 de 2,82%, HAPV3 tem
+p99 de 16,1%) e o pior caso do WIN foi 14,9%. Pior caso não se dimensiona: ele é contido pelo teto de
+contratos, pelo limite de perda diária e por zerar a posição no fim do pregão. A reserva serve para que a
+noite *comum* ruim caiba no risco autorizado.
+
+E fica registrado o que a medição revelou de incômodo: com o gap medido, **"1% de risco por operação" era
+ficção para posição overnight no WIN**. O que segurava o risco era o teto de 2 contratos, que não foi derivado
+de medição nenhuma. Ele estava acidentalmente seguro.
+
+## O que o InvestBot mediu e que NÃO vale portar
+
+Resultados negativos do projeto irmão, documentados aqui para não serem reconstruídos:
+
+- **Trailing stop: medido e recusado.** Pior nas duas janelas, em toda métrica. Sobe o acerto de 23,2% para
+  33,3% e **derruba o resultado 44%** fora da amostra: vende a cauda para comprar acerto.
+- **Classificador de regime:** declara **47,7%** dos dias como `Transition`. Um balde que leva metade das
+  barras não é classificação.
+- **A premissa dos "3 toques" em topo e resistência**, medida em 153 níveis do WIN H1: **147 dos 153 foram
+  atravessados**, a mediana morre no **primeiro** teste, e a taxa de rompimento **não cai** com os toques
+  (55% → 58% → 70%). Só 17,9% dos níveis chegam a receber 3 testes. O resultado positivo fora da amostra tinha
+  **85% dele vindo de uma única operação**. Corrobora, com outra definição e outro dado, o que medimos aqui.

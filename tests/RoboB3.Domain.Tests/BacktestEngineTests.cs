@@ -15,14 +15,16 @@ public class BacktestEngineTests
         decimal maxPositionPercent = 100m,
         decimal maxDrawdownPercent = 50m,
         bool taxes = false,
-        CostModel? costs = null) =>
+        CostModel? costs = null,
+        bool flattenAtDayEnd = false) =>
         new(
             initialCapital: 100_000m,
             riskPerTradePercent: 1m,
             limits: new RiskLimits(Math.Min(10m, maxDrawdownPercent), maxDrawdownPercent, maxPositionPercent, 5, 2),
             costs: costs ?? new CostModel(0, 0, 0, 0),
             riskFreeRatePercent: 0m,
-            applyTaxes: taxes);
+            applyTaxes: taxes,
+            flattenAtDayEnd: flattenAtDayEnd);
 
     private static BacktestResult Run(IReadOnlyList<Analysis.Bar> bars, ScriptedStrategy strategy, InstrumentSpec? instrument = null, BacktestSettings? settings = null) =>
         BacktestEngine.Run(bars, strategy, NoParameters, instrument ?? Stock, settings ?? Settings());
@@ -58,10 +60,12 @@ public class BacktestEngineTests
         var bars = TestBars.Linear(10, 100m, 1m);
         var strategy = new ScriptedStrategy((h, _) => new StrategySignal(PositionDirection.Long, h.Current.Close - 5m));
 
-        var result = Run(bars, strategy);
-
-        // 1% de 100 mil = 1.000 de risco; 5 de distância => 200 ações.
-        Assert.Equal(200, result.Trades[0].Quantity);
+        // 1% de 100 mil = 1.000 de risco e 5 de distância até o stop dariam 200 ações — e davam,
+        // até a reserva de gap entrar na conta. Como esta posição atravessa a noite, a perda
+        // planejada ganha o p90 do gap adverso da ação (1,50% de 101,00 = 1,515):
+        // 1.000 / (5 + 1,515) = 153 ações. Mesmo risco autorizado, posição menor.
+        // O caso day trade, que não paga a reserva, está em PositionSizerGapTests.
+        Assert.Equal(153, Run(bars, strategy).Trades[0].Quantity);
     }
 
     [Fact]

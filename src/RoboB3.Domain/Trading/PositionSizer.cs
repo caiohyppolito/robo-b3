@@ -23,8 +23,9 @@ public static class PositionSizer
         InstrumentSpec instrument,
         RiskLimits limits,
         int contractsInOtherPositions = 0,
-        CostModel? costs = null) =>
-        Explain(price, stopDistance, equity, riskPerTradePercent, instrument, limits, contractsInOtherPositions, costs).Quantity;
+        CostModel? costs = null,
+        bool holdsOvernight = false) =>
+        Explain(price, stopDistance, equity, riskPerTradePercent, instrument, limits, contractsInOtherPositions, costs, holdsOvernight).Quantity;
 
     public static SizingBreakdown Explain(
         decimal price,
@@ -34,7 +35,8 @@ public static class PositionSizer
         InstrumentSpec instrument,
         RiskLimits limits,
         int contractsInOtherPositions = 0,
-        CostModel? costs = null)
+        CostModel? costs = null,
+        bool holdsOvernight = false)
     {
         ArgumentNullException.ThrowIfNull(instrument);
         ArgumentNullException.ThrowIfNull(limits);
@@ -59,6 +61,16 @@ public static class PositionSizer
                     + (2m * costs.VariableCostPerUnit(price * instrument.Multiplier, instrument.IsFuture));
             }
 
+            // Quem atravessa a noite não executa o stop no preço do stop: o mercado abre longe. Só
+            // entra quando a posição pode virar o dia — em day trade o gap não acontece.
+            if (holdsOvernight)
+            {
+                var reserve = instrument.OvernightGapReservePercent / 100m * price * instrument.Multiplier;
+                lossPerUnit += reserve;
+                parts.Add(string.Format(PtBr, "reserva de gap de {0:0.##}% ({1:0.##} por {2}) somada à perda",
+                    instrument.OvernightGapReservePercent, reserve, instrument.IsFuture ? "contrato" : "ação"));
+            }
+
             if (budget <= 0 || lossPerUnit <= 0)
             {
                 return new SizingBreakdown(0, "O custo de ida e volta já consome o risco autorizado por operação.");
@@ -66,8 +78,9 @@ public static class PositionSizer
 
             var byRisk = Math.Floor(budget / lossPerUnit);
             quantity = (long)Math.Min(int.MaxValue, byRisk);
-            parts.Add(string.Format(PtBr, "{0:C0} × {1:0.##}% ÷ ({2:0.##} de perda por {3}, já com custos) = {4:N0} {5} pelo risco",
-                equity, riskPerTradePercent, lossPerUnit, instrument.IsFuture ? "contrato" : "ação", byRisk, unit));
+            parts.Add(string.Format(PtBr, "{0:C0} × {1:0.##}% ÷ ({2:0.##} de perda por {3}, já com custos{4}) = {5:N0} {6} pelo risco",
+                equity, riskPerTradePercent, lossPerUnit, instrument.IsFuture ? "contrato" : "ação",
+                holdsOvernight ? " e gap" : string.Empty, byRisk, unit));
         }
         else
         {

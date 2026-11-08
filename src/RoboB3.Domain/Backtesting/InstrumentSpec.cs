@@ -17,6 +17,33 @@ public sealed record InstrumentSpec(string Symbol, AssetClass AssetClass, int Lo
     public decimal RoundToTick(decimal price) => RoundToTick(price, TickSize);
 
     /// <summary>
+    /// Quanto pior que o preço do stop a saída executa quando o mercado abre longe, em % do preço.
+    ///
+    /// <para>Sem isto, o dimensionamento supõe que o stop sempre executa no preço do stop — e numa
+    /// noite de gap a perda passa do risco autorizado. É o p90 do gap adverso medido na nossa
+    /// própria base (gap adverso para quem está comprado é <c>(fechamento anterior − abertura) /
+    /// fechamento anterior</c>, contado só quando positivo):</para>
+    ///
+    /// <list type="table">
+    /// <item><description>WIN, 801 noites, 374 gaps adversos: p50 0,21% · <b>p90 0,61%</b> · p99 1,66%</description></item>
+    /// <item><description>Ações, 23.348 gaps adversos: p50 0,50% · <b>p90 1,50%</b> · p99 4,37%</description></item>
+    /// <item><description>ETFs, 2.091 gaps adversos: p50 0,35% · <b>p90 1,06%</b> · p99 2,26%</description></item>
+    /// </list>
+    ///
+    /// <para>É um p90 <b>de propósito</b>, não um pior caso: nomes individuais passam disso (MGLU3
+    /// tem p90 de 2,82%) e o pior caso medido no WIN foi 14,9% em 26/10/2026. Pior caso não se
+    /// dimensiona — ele é contido pelo teto de contratos, pelo limite de perda diária e por zerar a
+    /// posição no fim do pregão. A reserva serve para que a noite <i>comum</i> ruim caiba no risco
+    /// autorizado.</para>
+    /// </summary>
+    public decimal OvernightGapReservePercent => AssetClass switch
+    {
+        AssetClass.Future => 0.61m,
+        AssetClass.Etf => 1.06m,
+        _ => 1.50m,
+    };
+
+    /// <summary>
     /// Tick a partir do código do ativo, para quem só tem o símbolo em mãos (execução simulada, custos).
     /// </summary>
     public static decimal TickSizeFor(string symbol)

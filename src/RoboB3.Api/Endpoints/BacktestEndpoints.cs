@@ -57,6 +57,17 @@ public sealed record CompareDto(
     bool? FlattenAtDayEnd = null,
     int? Folds = null);
 
+/// <summary>Mede quanto da melhor célula da grade é vantagem e quanto é escolha (PBO e Sharpe Deflacionado).</summary>
+public sealed record OverfittingDto(
+    string Symbol,
+    string Strategy,
+    DateOnly? From,
+    DateOnly? To,
+    SimulationDto? Simulation,
+    Domain.MarketData.Timeframe? Timeframe = null,
+    bool? FlattenAtDayEnd = null,
+    int? Blocks = null);
+
 public sealed record BacktestSummaryDto(
     Guid Id,
     DateTimeOffset CreatedAt,
@@ -143,6 +154,19 @@ internal static class BacktestEndpoints
                     dto.Timeframe ?? Domain.MarketData.Timeframe.D1,
                     dto.FlattenAtDayEnd ?? false,
                     dto.Folds ?? 1),
+                ct));
+
+        group.MapPost("/overfitting", async (OverfittingDto dto, OverfittingService service, CancellationToken ct) =>
+            await service.MeasureAsync(
+                new OverfittingRequest(
+                    dto.Symbol,
+                    dto.Strategy,
+                    dto.From,
+                    dto.To,
+                    (dto.Simulation ?? new SimulationDto(null, null, null, null, null)).ToSettings(),
+                    dto.Timeframe ?? Domain.MarketData.Timeframe.D1,
+                    dto.FlattenAtDayEnd ?? false,
+                    dto.Blocks ?? Domain.Backtesting.BacktestOverfitting.DefaultBlocks),
                 ct));
 
         return app;

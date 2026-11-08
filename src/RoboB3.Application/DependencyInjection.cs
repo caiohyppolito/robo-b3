@@ -34,6 +34,7 @@ public static class DependencyInjection
         services.AddScoped<TaxReportService>();
         services.AddSingleton<SimulatedOrderExecutor>();
         services.AddScoped<StrategyComparisonService>();
+        services.AddScoped<OverfittingService>();
         services.AddSingleton<TelegramConfirmations>();
         services.AddSingleton<TelegramNotificationCursor>();
         services.AddScoped<TelegramCommandService>();
