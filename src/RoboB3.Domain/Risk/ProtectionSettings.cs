@@ -81,12 +81,28 @@ public sealed record ProtectionSettings
     /// <summary>Há alguma proteção a aplicar: acompanhamento, empate, ou os dois.</summary>
     public bool IsEnabled => Mode != TrailMode.Off || BreakevenAtR is not null;
 
-    /// <summary>Nada é aplicado: o stop fica onde a estratégia o colocou.</summary>
+    /// <summary>
+    /// Nada é aplicado: o stop fica onde a estratégia o colocou.
+    ///
+    /// <para><b>É o padrão do projeto</b>, e o motivo está em <see cref="Candidate"/>: a medição não
+    /// sustenta ligar. A regra existe, está testada e sobe num parâmetro — mas ligada por padrão ela
+    /// mudaria o comportamento do robô com base em diferença que não passa da margem de erro.</para>
+    /// </summary>
     public static ProtectionSettings Disabled { get; } = new();
 
     /// <summary>
-    /// Acompanhamento a partir de 1 R, a 2 ATRs de distância, passo mínimo de 1/8 da distância — e
-    /// <b>empate desligado</b>.
+    /// O conjunto de parâmetros medido, para quem decidir ligar: acompanhamento a partir de 1 R, a 2 ATRs
+    /// de distância, passo mínimo de 1/8 da distância — e <b>empate desligado</b>.
+    ///
+    /// <para><b>Não é o padrão.</b> Nos 3 anos de WIN e WDO em M5 do banco, nenhuma diferença de
+    /// expectativa sobreviveu à margem de 95%, e no WDO o <c>level-breakout</c> piorou de +2,0% para
+    /// −8,0% de retorno. O projeto irmão (InvestBot) mediu trailing stop no seu próprio histórico e o
+    /// recusou: subia o acerto de 23,2% para 33,3% e derrubava o resultado 44% fora da amostra — vendia a
+    /// cauda para comprar acerto. A medição daqui reproduz o mecanismo (perda média menor, ganho médio
+    /// menor), e por isso ligar é decisão com evidência por estratégia, não padrão.</para>
+    ///
+    /// <para>O que a regra entrega sempre, e isso é mecânico: perda média menor nos oito casos medidos, e
+    /// no <c>level-breakout</c> do WIN drawdown de 6,1% para 4,6%.</para>
     ///
     /// <para>ATR (e não percentual) porque este projeto lê candle: o copy-exness, de onde a ideia veio,
     /// não lia, e por isso ficou no percentual.</para>
@@ -102,7 +118,7 @@ public sealed record ProtectionSettings
     /// <para>Nenhuma dessas configurações torna estratégia alguma lucrativa: todas seguem com profit factor
     /// abaixo de 1. Medir com <c>dotnet run --project src/RoboB3.Api -- comparar-protecao</c>.</para>
     /// </summary>
-    public static ProtectionSettings Default { get; } = new(
+    public static ProtectionSettings Candidate { get; } = new(
         mode: TrailMode.Atr,
         activateAtR: 1m,
         atrMultiple: 2m,

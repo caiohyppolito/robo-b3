@@ -2,7 +2,13 @@
 
 Trazido do `copy-exness` (o projeto de replicação MT5 deste mesmo autor) e adaptado ao Robô B3.
 Lá a regra foi medida em conta demo; aqui ela foi **remedida** no histórico próprio, e o resultado
-mudou um dos parâmetros. Este documento guarda os dois: o que a regra faz e o que ela paga.
+mudou o padrão. Este documento guarda os dois: o que a regra faz e o que ela paga.
+
+> **A proteção vem DESLIGADA** (`Backtest:Protection:Mode = "Off"`). A máquina está pronta, testada
+> e sobe trocando um parâmetro — mas a medição não sustenta ligá-la por padrão, e o projeto irmão
+> (InvestBot) mediu trailing stop no histórico dele e o **recusou**. Os números estão na seção
+> "O que a proteção paga, medido". O teto de risco agregado, que é a outra metade deste documento,
+> **está ligado** — ele é limite de risco, não aposta de retorno.
 
 ## O problema que a regra resolve
 
@@ -39,6 +45,7 @@ de uma posição aberta ontem sem o extrato explicar por quê.
 | ativação | 1 R de avanço | R é a distância da entrada ao stop **inicial aceito** |
 | passo mínimo | 0,125 da distância | cada alteração é uma requisição; ajuste de centavo só gasta cota |
 | empate | **desligado** | medido (seção abaixo) — ligado, derruba o acerto sem melhorar a expectativa |
+| a regra inteira | **desligada** | medido (seção abaixo) — a diferença de expectativa não passa da margem de erro |
 | alvo móvel | não implementado | ver "o que ficou de fora" |
 | realização parcial | não implementada | ver "o que ficou de fora" |
 
@@ -170,9 +177,17 @@ positivo. O que decide é a expectativa por operação e o profit factor.
 mais cedo liberam reentradas, e o número de operações muda (no `level-bounce` do WDO caiu de 1.694
 para 774). Comparar "o mesmo trade com e sem" não é possível; o que se compara são duas populações.
 
-**Conclusão honesta:** a máquina de subir o stop está pronta, testada e ligada por padrão, e ela
-reduz perdas. Ela **não cria vantagem**, e nada aqui autoriza operar essas estratégias — é a mesma
-conclusão a que o projeto já tinha chegado em 08/11/2026 na medição de sobreajuste.
+**O precedente do projeto irmão.** O InvestBot mediu trailing stop no histórico dele e **recusou**:
+subia o acerto de 23,2% para 33,3% e derrubava o resultado **44% fora da amostra** — vendia a cauda
+para comprar acerto (`docs/referencias.md`). A medição daqui reproduz exatamente esse mecanismo:
+perda média menor, ganho médio menor, acerto maior. A diferença é que aqui o efeito líquido ficou
+dentro do ruído em vez de claramente negativo — e no WDO o `level-breakout` foi de +2,0% para −8,0%
+de retorno, que é o mesmo sinal de alerta.
+
+**Conclusão honesta, e o padrão que ela define:** a máquina de subir o stop está pronta, testada, e
+**desligada por padrão**. Ligá-la é trocar um parâmetro, e deve ser decisão com evidência por
+estratégia — não um padrão. Ela reduz perdas e não cria vantagem; nada aqui autoriza operar essas
+estratégias. É a mesma conclusão a que o projeto chegou em 08/11/2026 na medição de sobreajuste.
 
 ### Por que o empate vem desligado
 
@@ -196,10 +211,12 @@ Tudo em `Backtest:Protection`, na configuração da API **e** dos workers — o 
 backtest e o robô de propósito. Se a regra fosse configurada em dois lugares, o backtest deixaria
 de reproduzir o robô.
 
+Ligar é trocar `Mode` de `"Off"` para `"Atr"`: os outros valores já são o conjunto medido.
+
 ```jsonc
 "Backtest": {
   "Protection": {
-    "Mode": "Atr",          // "Off" desliga o acompanhamento
+    "Mode": "Off",          // "Atr" liga o acompanhamento medido
     "ActivateAtR": 1,
     "AtrMultiple": 2,
     "AtrPeriod": 14,
@@ -210,15 +227,17 @@ de reproduzir o robô.
 }
 ```
 
-Para medir uma variação sem editar arquivo, o comando aceita a chave na linha de comando:
+Sem override na linha de comando, o comando mede a coluna "com" usando o conjunto candidato
+(`ProtectionSettings.Candidate`), independente de a proteção estar ligada ou não na configuração —
+um comparador em que as duas colunas são iguais não compara nada. Para medir outra variação:
 
 ```powershell
 dotnet run --project src/RoboB3.Api -- comparar-protecao WIN M5 1095 --Backtest:Protection:Mode=Off
 dotnet run --project src/RoboB3.Api -- comparar-protecao WIN M5 1095 --Backtest:Protection:BreakevenAtR=1
 ```
 
-**Desligar por completo:** `"Mode": "Off"` com `"BreakevenAtR": null`. O que **não** acontece, e é de
-propósito: posições já abertas continuam com o stop que a corretora aceitou. Nada é afrouxado nem
+**Desligar por completo** (o padrão): `"Mode": "Off"` com `"BreakevenAtR": null`. Se estava ligada e
+foi desligada, o que **não** acontece, e é de propósito: posições já abertas continuam com o stop que a corretora aceitou. Nada é afrouxado nem
 encerrado — desligar uma regra não é motivo para mexer em dinheiro que já está no mercado.
 
 **Desfazer o schema:** a migração `AddProtectionAndAggregateRisk` só **acrescenta** quatro colunas

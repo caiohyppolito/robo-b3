@@ -52,10 +52,12 @@ distante** do preço. A mesma política roda no backtest e no robô, e cada alte
 auditoria com o motivo. Se alguém mexer no stop por fora, o robô conta do stop que está na
 corretora, não do que ele anotou.
 
-Medido nos 3 anos de WIN e WDO em M5 do banco: a proteção **reduz a perda média em todos os casos**
-e, no `level-breakout` do WIN, o drawdown de 6,1% para 4,6%. Ela **não cria vantagem** — nenhuma
-estratégia tem expectativa positiva, com ou sem ela. Números, parâmetros, limitações e como
-desligar: [docs/PROTECAO_DA_POSICAO.md](docs/PROTECAO_DA_POSICAO.md).
+**Vem desligada** (`Backtest:Protection:Mode = "Off"`), e liga trocando esse parâmetro. Medido nos 3
+anos de WIN e WDO em M5 do banco: ela **reduz a perda média em todos os casos** e, no
+`level-breakout` do WIN, o drawdown de 6,1% para 4,6% — mas **nenhuma diferença de expectativa passa
+da margem de 95%**, e o projeto irmão mediu trailing stop e o recusou por derrubar o resultado fora
+da amostra. Números, parâmetros e limitações:
+[docs/PROTECAO_DA_POSICAO.md](docs/PROTECAO_DA_POSICAO.md).
 
 ```powershell
 dotnet run --project src/RoboB3.Api -- comparar-protecao WIN M5 1095

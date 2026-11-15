@@ -875,16 +875,19 @@ public class PaperTradingTests
     {
         // "Comprar e segurar" nunca devolve stop: antes da política de proteção, a posição ficava descoberta
         // e a alta inteira podia voltar. Agora, depois de andar a favor, quem instala o stop é a proteção.
+        // A proteção vem desligada no projeto (ver ProtectionSettings.Disabled): o teste declara a
+        // configuração medida, que é o que o operador liga em um parâmetro.
+        var ligada = new ProtectionOptions { Mode = TrailMode.Atr };
         await AssignAsync("WIN", StrategyKeys.BuyAndHold);
         _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
-        await Service().RunCycleAsync(CancellationToken.None);
+        await Service(protection: ligada).RunCycleAsync(CancellationToken.None);
         var entry = (await _db.PaperPositions.SingleAsync()).EntryPrice;
         Assert.Null((await _db.PaperPositions.SingleAsync()).Stop);
 
         // Uma barra fechada depois, com o preço bem acima: o avanço passa da distância de acompanhamento.
         _feed.Price = 131_000m;
         _clock.SetUtcNow(_clock.GetUtcNow().AddMinutes(5));
-        var report = await Service().RunCycleAsync(CancellationToken.None);
+        var report = await Service(protection: ligada).RunCycleAsync(CancellationToken.None);
 
         var update = Assert.Single(_broker.StopUpdates);
         var position = await _db.PaperPositions.SingleAsync();

@@ -10,29 +10,33 @@ namespace RoboB3.Application.Backtesting;
 /// </summary>
 public sealed class ProtectionOptions
 {
-    /// <summary>Como medir a distância de acompanhamento: Off, Atr ou Percent.</summary>
-    public TrailMode Mode { get; set; } = ProtectionSettings.Default.Mode;
+    /// <summary>
+    /// Como medir a distância de acompanhamento: Off, Atr ou Percent. Vem <b>Off</b>: os outros valores já
+    /// são o conjunto medido (<see cref="ProtectionSettings.Candidate"/>), então trocar só isto por "Atr"
+    /// liga exatamente a configuração que as tabelas de docs/PROTECAO_DA_POSICAO.md mediram.
+    /// </summary>
+    public TrailMode Mode { get; set; } = TrailMode.Off;
 
     [Range(0.1, 10)]
-    public decimal ActivateAtR { get; set; } = ProtectionSettings.Default.ActivateAtR;
+    public decimal ActivateAtR { get; set; } = ProtectionSettings.Candidate.ActivateAtR;
 
     [Range(0.1, 20)]
-    public decimal AtrMultiple { get; set; } = ProtectionSettings.Default.AtrMultiple;
+    public decimal AtrMultiple { get; set; } = ProtectionSettings.Candidate.AtrMultiple;
 
     [Range(2, 200)]
-    public int AtrPeriod { get; set; } = ProtectionSettings.Default.AtrPeriod;
+    public int AtrPeriod { get; set; } = ProtectionSettings.Candidate.AtrPeriod;
 
     [Range(0.01, 100)]
-    public decimal PercentOfPrice { get; set; } = ProtectionSettings.Default.PercentOfPrice;
+    public decimal PercentOfPrice { get; set; } = ProtectionSettings.Candidate.PercentOfPrice;
 
     [Range(0.01, 1)]
-    public decimal MinStepFraction { get; set; } = ProtectionSettings.Default.MinStepFraction;
+    public decimal MinStepFraction { get; set; } = ProtectionSettings.Candidate.MinStepFraction;
 
     /// <summary>Avanço em R que leva o stop ao empate. Vazio desliga o empate.</summary>
     [Range(0.1, 10)]
-    public decimal? BreakevenAtR { get; set; } = ProtectionSettings.Default.BreakevenAtR;
+    public decimal? BreakevenAtR { get; set; } = ProtectionSettings.Candidate.BreakevenAtR;
 
-    public bool CoverCostsAtBreakeven { get; set; } = ProtectionSettings.Default.CoverCostsAtBreakeven;
+    public bool CoverCostsAtBreakeven { get; set; } = ProtectionSettings.Candidate.CoverCostsAtBreakeven;
 
     public ProtectionSettings ToDomain() => new(
         Mode,

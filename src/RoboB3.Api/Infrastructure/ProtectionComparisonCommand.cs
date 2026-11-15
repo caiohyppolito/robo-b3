@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using RoboB3.Application;
 using RoboB3.Application.Backtesting;
 using RoboB3.Domain.Backtesting;
@@ -34,6 +35,18 @@ internal static class ProtectionComparisonCommand
         var lookbackDays = args.Length > 3 && int.TryParse(args[3], CultureInfo.InvariantCulture, out var days) ? days : 1095;
 
         var builder = Host.CreateApplicationBuilder(args);
+
+        // A proteção vem DESLIGADA no projeto (ver ProtectionSettings.Disabled), e um comparador em que as
+        // duas colunas são iguais não compara nada. Sem override na linha de comando, a coluna "com" mede o
+        // conjunto de parâmetros candidato; com override, mede o que foi pedido.
+        if (!args.Any(a => a.StartsWith("--Backtest:Protection:", StringComparison.OrdinalIgnoreCase)))
+        {
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Backtest:Protection:Mode"] = ProtectionSettings.Candidate.Mode.ToString(),
+            });
+        }
+
         builder.Services.AddApplication();
         builder.Services.AddInfrastructure(builder.Configuration);
         using var host = builder.Build();
