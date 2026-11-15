@@ -75,6 +75,7 @@ export function ComparisonView({ result, strategies }: { result: ComparisonResul
                 <th className="num">Comprar e segurar</th>
                 <th className="num">Drawdown</th>
                 <th className="num">Operações</th>
+                <th className="num">Profit factor</th>
                 <th className="num">Por operação (± 95%)</th>
                 <th className="num">Janelas &gt; CDI</th>
               </tr>
@@ -91,6 +92,9 @@ export function ComparisonView({ result, strategies }: { result: ComparisonResul
                   <td className="num">{formatSignedPercent(r.outOfSampleBenchmarkReturnPercent)}</td>
                   <td className="num">{formatPercent(r.outOfSampleMaxDrawdownPercent)}</td>
                   <td className="num">{r.outOfSampleTrades}</td>
+                  <td className={`num ${r.outOfSampleProfitFactor > 1 ? "up" : "down"}`}>
+                    {r.outOfSampleProfitFactor > 0 ? formatNumber(r.outOfSampleProfitFactor) : "—"}
+                  </td>
                   <td className={`num ${r.outOfSampleTrades > 1 && r.expectancyPerTrade - r.expectancyMargin95 > 0 ? "up" : "muted"}`}>
                     {r.outOfSampleTrades > 1 ? `${formatNumber(r.expectancyPerTrade, 0)} ± ${formatNumber(r.expectancyMargin95, 0)}` : "—"}
                   </td>

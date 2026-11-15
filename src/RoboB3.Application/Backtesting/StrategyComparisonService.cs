@@ -85,7 +85,12 @@ public sealed class StrategyComparisonService(
 
         var rows = new ConcurrentBag<ComparisonRow>();
         var errors = new ConcurrentBag<string>();
-        var work = series.SelectMany(s => StrategyCatalog.All.Select(d => (Series: s, Definition: d))).ToList();
+        // Medir uma hipótese contra a versão sem ela não precisa do catálogo inteiro, e rodar o catálogo
+        // inteiro para isso é o que faz uma medição honesta levar meia hora e não ser repetida.
+        var definitions = request.StrategyKeys is { Count: > 0 } chosen
+            ? chosen.Select(StrategyCatalog.Get).ToList()
+            : StrategyCatalog.All.ToList();
+        var work = series.SelectMany(s => definitions.Select(d => (Series: s, Definition: d))).ToList();
 
         // Cálculo puro e independente por ativo/estratégia: paraleliza com segurança.
         Parallel.ForEach(work, new ParallelOptions { CancellationToken = cancellationToken }, item =>
@@ -106,10 +111,12 @@ public sealed class StrategyComparisonService(
         var ranking = Rank(ordered);
 
         // Cada combinação da grade em cada ativo, mais a avaliação fora da amostra: tudo conta como tentativa.
-        var trials = series.Count * StrategyCatalog.All.Sum(d => d.Grid().Count() + 1) * request.Folds;
+        var trials = series.Count * definitions.Sum(d => d.Grid().Count() + 1) * request.Folds;
         var experiment = new ResearchExperiment(
             "comparacao-estrategias",
-            $"{series.Count} ativos, {request.Timeframe}{(request.FlattenAtDayEnd ? " day trade" : "")}, {reference.Bars[reference.Start].Date:dd/MM/yyyy} a {reference.Bars[^1].Date:dd/MM/yyyy}, {request.InSamplePercent}% dentro da amostra, {request.Folds} janela(s)",
+            // Os custos entram na descrição porque a MESMA comparação com custos zerados é um experimento
+            // diferente, e dois registros com a mesma descrição e números diferentes não são auditáveis.
+            $"{series.Count} ativos, {request.Timeframe}{(request.FlattenAtDayEnd ? " day trade" : "")}, {reference.Bars[reference.Start].Date:dd/MM/yyyy} a {reference.Bars[^1].Date:dd/MM/yyyy}, {request.InSamplePercent}% dentro da amostra, {request.Folds} janela(s), custos {settings.Costs.FeesPercent}% + {settings.Costs.FuturesFeePerContract}/contrato + {settings.Costs.SlippageTicks} tick",
             trials,
             System.Text.Json.JsonSerializer.Serialize(ranking),
             CodeVersion.Current,
@@ -204,6 +211,13 @@ public sealed class StrategyComparisonService(
         var sd = nets.Count > 1 ? Math.Sqrt(nets.Sum(x => (x - mean) * (x - mean)) / (nets.Count - 1)) : 0d;
         var margin = nets.Count > 1 ? 1.96 * sd / Math.Sqrt(nets.Count) : 0d;
 
+        // Profit factor das operações fora da amostra, com custos: o critério de aceitação é sobre ELE, e
+        // não sobre o retorno, porque retorno positivo com profit factor abaixo de 1 é uma sequência de
+        // sorte. Sem perda alguma não existe razão: fica zero, que aqui significa "não há o que dividir".
+        var gross = oosTrades.Sum(t => Math.Max(0m, t.NetProfit));
+        var loss = oosTrades.Sum(t => Math.Max(0m, -t.NetProfit));
+        var profitFactor = loss > 0 ? Math.Round(Math.Min(999m, gross / loss), 2) : 0m;
+
         return new ComparisonRow(
             instrument.Symbol,
             definition.Key,
@@ -221,7 +235,8 @@ public sealed class StrategyComparisonService(
             folds.Count(x => x.ReturnPercent > x.BenchmarkReturnPercent),
             Math.Round((decimal)mean, 2),
             Math.Round((decimal)margin, 2),
-            folds);
+            folds,
+            profitFactor);
     }
 
     /// <summary>

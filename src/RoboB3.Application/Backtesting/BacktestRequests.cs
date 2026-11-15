@@ -33,7 +33,8 @@ public sealed record ComparisonRequest(
     decimal InSamplePercent = 70m,
     Domain.MarketData.Timeframe Timeframe = Domain.MarketData.Timeframe.D1,
     bool FlattenAtDayEnd = false,
-    int Folds = 1);
+    int Folds = 1,
+    IReadOnlyList<string>? StrategyKeys = null);
 
 /// <summary>Uma janela fora da amostra do walk-forward: parâmetros escolhidos com tudo o que veio antes dela.</summary>
 public sealed record FoldResult(
@@ -64,7 +65,8 @@ public sealed record ComparisonRow(
     int FoldsBeatingBenchmark = 0,
     decimal ExpectancyPerTrade = 0,
     decimal ExpectancyMargin95 = 0,
-    IReadOnlyList<FoldResult>? FoldResults = null);
+    IReadOnlyList<FoldResult>? FoldResults = null,
+    decimal OutOfSampleProfitFactor = 0);
 
 public sealed record StrategyRanking(
     string StrategyKey,

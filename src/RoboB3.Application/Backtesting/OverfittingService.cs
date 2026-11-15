@@ -135,7 +135,7 @@ public sealed class OverfittingService(
         var verdict = Verdict(definition.Name, overfitting, deflated, cells);
         var experiment = new ResearchExperiment(
             "sobreajuste-cscv",
-            $"{request.Symbol} {request.Timeframe}{(request.FlattenAtDayEnd ? " day trade" : "")}, {definition.Key}, {cells.Count} células, {months.Count} meses, {request.Blocks} blocos",
+            $"{request.Symbol} {request.Timeframe}{(request.FlattenAtDayEnd ? " day trade" : "")}, {definition.Key}, {cells.Count} células, {months.Count} meses, {request.Blocks} blocos, custos {settings.Costs.FeesPercent}% + {settings.Costs.FuturesFeePerContract}/contrato + {settings.Costs.SlippageTicks} tick",
             cells.Count,
             System.Text.Json.JsonSerializer.Serialize(new { overfitting, deflated, best }),
             CodeVersion.Current,

@@ -278,6 +278,7 @@ export interface ComparisonRow {
   expectancyPerTrade: number;
   expectancyMargin95: number;
   foldResults: { from: string; to: string; sharpe: number; returnPercent: number; riskFreeReturnPercent: number; benchmarkReturnPercent: number; trades: number }[] | null;
+  outOfSampleProfitFactor: number;
 }
 
 export interface StrategyRanking {

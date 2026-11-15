@@ -12,6 +12,9 @@ public static class StrategyKeys
     public const string LevelBreakout = "level-breakout";
     public const string LevelBounce = "level-bounce";
     public const string Dunnigan = "dunnigan-pullback";
+    public const string RegimePullback = "regime-pullback";
+    public const string LevelRetest = "level-retest";
+    public const string LevelBounceSideways = "level-bounce-lateral";
 }
 
 public sealed record StrategyDefinition(
@@ -137,6 +140,27 @@ public static class StrategyCatalog
             ],
             p => new LevelBreakoutStrategy(p.GetInt("openingMinutes"), p.Get("stopAtr"), p.Get("targetR"), p.GetInt("nivel"), p.GetInt("endHhmm"), p.Get("adxMin"))),
         new(
+            StrategyKeys.LevelRetest,
+            "Rompimento com reteste (intradiário)",
+            "A mesma regra do rompimento, com um gatilho diferente: em vez de entrar no rompimento, espera o preço voltar a tocar o nível rompido sem perdê-lo e entra aí. Mesma grade e mesmo stop do rompimento direto, para a comparação medir o gatilho. Use com day trade.",
+            [
+                new("nivel", "Referência: 0 abertura, 1 pregão anterior, 2 pivô", 0, 0, 2, [0, 1, 2]),
+                new("openingMinutes", "Minutos do intervalo de abertura", 30, 5, 180, [15, 30]),
+                new("stopAtr", "Stop (múltiplos de ATR)", 1.5m, 0.5m, 5, [1, 2]),
+                new("targetR", "Alvo (múltiplos do stop)", 2, 0.5m, 10, [1, 2, 3]),
+                new("endHhmm", "Entradas até (HHMM)", 1600, 900, 1800, [1600]),
+                new("adxMin", "ADX mínimo para entrar (0 = sem filtro)", 0, 0, 60, [0, 20]),
+                new("retestBars", "Barras para o reteste acontecer", 6, 2, 20, [6]),
+            ],
+            p => new LevelBreakoutStrategy(
+                p.GetInt("openingMinutes"),
+                p.Get("stopAtr"),
+                p.Get("targetR"),
+                p.GetInt("nivel"),
+                p.GetInt("endHhmm"),
+                p.Get("adxMin"),
+                p.GetInt("retestBars"))),
+        new(
             StrategyKeys.LevelBounce,
             "Toque no suporte e na resistência (intradiário)",
             "Compra ao chegar no suporte e vende ao chegar na resistência, com alvo e stop em percentual. Use com day trade.",
@@ -150,6 +174,26 @@ public static class StrategyCatalog
             ],
             p => new LevelBounceStrategy(p.GetInt("openingMinutes"), p.Get("targetPercent"), p.Get("stopPercent"), p.Get("tolerancePercent"), p.GetInt("nivel"), p.GetInt("endHhmm"))),
         new(
+            StrategyKeys.LevelBounceSideways,
+            "Toque no suporte e na resistência, só no regime lateral (intradiário)",
+            "O mesmo toque no nível, restrito aos momentos em que o M15 não tem direção — que é onde um nível tem razão para segurar. Mesma grade do original, para a comparação medir o filtro de regime. Use com day trade.",
+            [
+                new("nivel", "Referência: 0 abertura, 1 pregão anterior, 2 pivô", 1, 0, 2, [0, 1, 2]),
+                new("targetPercent", "Alvo (% do preço de entrada)", 0.5m, 0.05m, 20, [0.2m, 0.5m, 1m]),
+                new("stopPercent", "Stop (% do preço de entrada)", 0.3m, 0.05m, 20, [0.2m, 0.3m, 0.5m]),
+                new("tolerancePercent", "Distância do nível que conta como toque (%)", 0.1m, 0, 5, [0.05m, 0.1m]),
+                new("openingMinutes", "Minutos do intervalo de abertura", 30, 5, 180, [30]),
+                new("endHhmm", "Entradas até (HHMM)", 1600, 900, 1800, [1600]),
+            ],
+            p => new LevelBounceStrategy(
+                p.GetInt("openingMinutes"),
+                p.Get("targetPercent"),
+                p.Get("stopPercent"),
+                p.Get("tolerancePercent"),
+                p.GetInt("nivel"),
+                p.GetInt("endHhmm"),
+                sidewaysOnly: true)),
+        new(
             StrategyKeys.Dunnigan,
             "Pullback de Dunnigan (stop de entrada)",
             "Na tendência, espera uma correção de barras com máximas e mínimas menores e compra com stop de entrada acima da última máxima, só se o preço retomar. Stop abaixo da correção e alvo em múltiplos do risco.",
@@ -160,6 +204,25 @@ public static class StrategyCatalog
                 new("targetR", "Alvo (múltiplos do risco)", 2, 0.5m, 5, [1.5m, 2]),
             ],
             p => new DunniganPullbackStrategy(p.GetInt("setupBars"), p.GetInt("trendPeriod"), p.Get("offsetAtr"), p.Get("targetR"))),
+        new(
+            StrategyKeys.RegimePullback,
+            "Correção com regime do tempo maior (três tempos)",
+            "Três tempos gráficos: o M15 diz se o mercado está de alta, de baixa ou de lado; o M5 forma a correção; o stop de entrada dispara na retomada. É o pullback de Dunnigan com a tendência trocada pelo regime do tempo maior — a comparação entre as duas mede a hipótese, não duas implementações. Use com day trade.",
+            [
+                new("setupBars", "Barras da correção", 2, 2, 6, [2, 3]),
+                new("emaPeriod", "EMA do regime no M15 (intervalos)", 21, 5, 100, [13, 21]),
+                new("adxMin", "ADX mínimo no M15 (0 = sem filtro de lateral)", 20, 0, 60, [0, 20]),
+                new("offsetAtr", "Folga do stop de entrada (× ATR)", 0.1m, 0, 1, [0.1m]),
+                new("targetR", "Alvo (múltiplos do risco)", 2, 0.5m, 5, [1.5m, 2]),
+                new("endHhmm", "Entradas até (HHMM)", 1600, 900, 1800, [1600]),
+            ],
+            p => new RegimePullbackStrategy(
+                p.GetInt("setupBars"),
+                p.GetInt("emaPeriod"),
+                p.Get("adxMin"),
+                p.Get("offsetAtr"),
+                p.Get("targetR"),
+                p.GetInt("endHhmm"))),
     ];
 
     public static StrategyDefinition Get(string key) =>

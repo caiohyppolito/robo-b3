@@ -221,18 +221,18 @@ public sealed class DunniganPullbackStrategy(int setupBars, int trendPeriod, dec
         var offset = Indicators.Atr(history, 14) * offsetAtr;
         var close = history.Current.Close;
 
-        if (close > sma && IsSequence(history, down: true))
+        if (close > sma && PriceAction.IsSequence(history, setupBars, down: true))
         {
             var entry = history.Current.High + offset;
-            var stop = SetupExtreme(history, low: true) - offset;
+            var stop = PriceAction.Extreme(history, setupBars, low: true) - offset;
             var risk = entry - stop;
             return risk > 0 ? new StrategySignal(PositionDirection.Long, stop, entry + (risk * targetR), entry) : StrategySignal.Flat;
         }
 
-        if (close < sma && IsSequence(history, down: false))
+        if (close < sma && PriceAction.IsSequence(history, setupBars, down: false))
         {
             var entry = history.Current.Low - offset;
-            var stop = SetupExtreme(history, low: false) + offset;
+            var stop = PriceAction.Extreme(history, setupBars, low: false) + offset;
             var risk = stop - entry;
             return risk > 0 ? new StrategySignal(PositionDirection.Short, stop, entry - (risk * targetR), entry) : StrategySignal.Flat;
         }
@@ -240,34 +240,6 @@ public sealed class DunniganPullbackStrategy(int setupBars, int trendPeriod, dec
         return StrategySignal.Flat;
     }
 
-    /// <summary>Mínima (ou máxima) da correção, incluindo a barra atual.</summary>
-    private decimal SetupExtreme(History h, bool low)
-    {
-        var value = low ? h[0].Low : h[0].High;
-        for (var i = 1; i < setupBars; i++)
-        {
-            value = low ? Math.Min(value, h[i].Low) : Math.Max(value, h[i].High);
-        }
-
-        return value;
-    }
-
-    /// <summary>As últimas barras formam uma sequência de máximas e mínimas menores (ou maiores, para venda).</summary>
-    private bool IsSequence(History h, bool down)
-    {
-        for (var i = 0; i < setupBars; i++)
-        {
-            var bar = h[i];
-            var prev = h[i + 1];
-            var ok = down ? bar.High < prev.High && bar.Low < prev.Low : bar.High > prev.High && bar.Low > prev.Low;
-            if (!ok)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
 }
 
 /// <summary>
@@ -277,14 +249,27 @@ public sealed class DunniganPullbackStrategy(int setupBars, int trendPeriod, dec
 /// Entra só no ROMPIMENTO — a barra anterior ainda estava abaixo da resistência —, e só a favor da VWAP do dia,
 /// para não comprar repique dentro de um dia vendedor. Stop em múltiplos de ATR e alvo em múltiplos do stop.
 /// </summary>
-public sealed class LevelBreakoutStrategy(int openingMinutes, decimal stopAtr, decimal targetR, int level, int endHhmm, decimal adxMin) : IStrategy
+public sealed class LevelBreakoutStrategy(
+    int openingMinutes,
+    decimal stopAtr,
+    decimal targetR,
+    int level,
+    int endHhmm,
+    decimal adxMin,
+    int retestBars = 0) : IStrategy
 {
     private const int AtrPeriod = 14;
     private const int AdxPeriod = 14;
 
-    public string Key => StrategyKeys.LevelBreakout;
+    /// <summary>
+    /// A chave sai do parâmetro, e não de uma segunda classe: as duas variantes são a MESMA regra com
+    /// gatilhos diferentes, e separá-las em dois arquivos criaria duas regras que divergem no primeiro
+    /// ajuste. Derivar a chave aqui também garante que o extrato de uma simulação nunca diga
+    /// "rompimento" quando o que rodou foi o reteste.
+    /// </summary>
+    public string Key => retestBars > 0 ? StrategyKeys.LevelRetest : StrategyKeys.LevelBreakout;
 
-    public int WarmupBars => (AdxPeriod * 2) + 2;
+    public int WarmupBars => Math.Max((AdxPeriod * 2) + 2, retestBars + 2);
 
     public StrategySignal Evaluate(History history, PositionContext position)
     {
@@ -330,17 +315,73 @@ public sealed class LevelBreakoutStrategy(int openingMinutes, decimal stopAtr, d
         var before = history[1].Close;
 
         // Rompimento, não permanência: a barra anterior tinha de estar do outro lado do nível.
-        if (close > resistance && before <= resistance && close > vwap)
+        // Com reteste, o gatilho é outro: o rompimento já aconteceu e o preço voltou a tocar o nível.
+        var bought = retestBars > 0 ? IsRetest(history, resistance.Value, up: true) : close > resistance && before <= resistance;
+        var sold = retestBars > 0 ? IsRetest(history, support.Value, up: false) : close < support && before >= support;
+
+        if (bought && close > vwap)
         {
             return new StrategySignal(PositionDirection.Long, close - stopDistance, close + (targetR * stopDistance));
         }
 
-        if (close < support && before >= support && close < vwap)
+        if (sold && close < vwap)
         {
             return new StrategySignal(PositionDirection.Short, close + stopDistance, close - (targetR * stopDistance));
         }
 
         return StrategySignal.Flat;
+    }
+
+    /// <summary>
+    /// Reteste: o preço já estava do lado rompido, voltou a <b>tocar</b> o nível e fechou do lado rompido
+    /// de novo. São três condições, e cada uma existe por um motivo:
+    ///
+    /// <para>1. A barra atual tocou o nível (a mínima alcançou, na compra) e fechou acima dele. Tocar é
+    /// sem tolerância: tolerância seria um parâmetro a mais para a grade escolher, e a grade já escolhe
+    /// seis.</para>
+    ///
+    /// <para>2. A barra <b>anterior</b> já estava do lado rompido. Sem isso, a barra atual não é o reteste
+    /// — é o próprio rompimento, que é a outra variante.</para>
+    ///
+    /// <para>3. A passagem de um lado para o outro — o rompimento — aconteceu dentro das últimas
+    /// <c>retestBars</c> barras. Fora da janela, o nível já é história do dia e não um rompimento recente
+    /// sendo testado.</para>
+    ///
+    /// <para>Quando o pregão <b>abre através do nível</b>, a passagem é a primeira barra do dia, e ela
+    /// conta como rompimento se estiver dentro da janela: é o caso clássico de abrir em gap e voltar para
+    /// testar a máxima de ontem. Se a abertura ficou fora da janela, não há reteste — e é isso que separa
+    /// "testando um rompimento recente" de "encostando num nível qualquer".</para>
+    ///
+    /// <para>O stop e o alvo continuam saindo da mesma fórmula do rompimento direto, de propósito: a
+    /// comparação entre as duas variantes tem de medir o <b>gatilho</b>, não um stop diferente disfarçado
+    /// de gatilho diferente.</para>
+    /// </summary>
+    private bool IsRetest(History h, decimal level, bool up)
+    {
+        var bar = h[0];
+        var touched = up ? bar.Low <= level && bar.Close > level : bar.High >= level && bar.Close < level;
+        if (!touched || h.Count < 3)
+        {
+            return false;
+        }
+
+        var beyond = (Func<Bar, bool>)(b => up ? b.Close > level : b.Close < level);
+        if (!beyond(h[1]))
+        {
+            return false;
+        }
+
+        for (var i = 1; i <= retestBars && i + 1 < h.Count; i++)
+        {
+            // Avançar só acontece quando h[i + 1] está do lado rompido, então h[i] também está:
+            // a primeira barra que NÃO está é a passagem, e é ela que se procura.
+            if (!beyond(h[i + 1]))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private (decimal? Resistance, decimal? Support) Levels(History history)
@@ -370,11 +411,21 @@ public sealed class LevelBounceStrategy(
     decimal stopPercent,
     decimal tolerancePercent,
     int level,
-    int endHhmm) : IStrategy
+    int endHhmm,
+    bool sidewaysOnly = false) : IStrategy
 {
-    public string Key => StrategyKeys.LevelBounce;
+    /// <summary>
+    /// Definição de lateral usada pela variante restrita: a da seção 4 da pesquisa, com o ADX de 20 que
+    /// está lá. São constantes, e não parâmetros, de propósito — a grade já escolhe cinco coisas, e cada
+    /// dimensão a mais é escolha a descontar no PBO. Quem quiser medir outro limiar muda aqui e remede.
+    /// </summary>
+    private const int SidewaysEmaPeriod = 21;
 
-    public int WarmupBars => 30;
+    private const decimal SidewaysAdxMin = 20m;
+
+    public string Key => sidewaysOnly ? StrategyKeys.LevelBounceSideways : StrategyKeys.LevelBounce;
+
+    public int WarmupBars => sidewaysOnly ? MarketRegimes.LookbackBars + 30 : 30;
 
     public StrategySignal Evaluate(History history, PositionContext position)
     {
@@ -387,6 +438,13 @@ public sealed class LevelBounceStrategy(
 
         var bar = history.Current;
         if (bar.Time is not { } time)
+        {
+            return StrategySignal.Flat;
+        }
+
+        // Repique só faz sentido onde o nível segura. Regime desconhecido também fica de fora: não existe
+        // "lateral por falta de dado".
+        if (sidewaysOnly && MarketRegimes.Detect(history, SidewaysEmaPeriod, SidewaysAdxMin) != MarketRegime.Sideways)
         {
             return StrategySignal.Flat;
         }
@@ -440,5 +498,108 @@ public sealed class LevelBounceStrategy(
         }
 
         return level == 1 ? (previous.High, previous.Low) : (previous.R1, previous.S1);
+    }
+}
+
+/// <summary>
+/// Três tempos gráficos com papéis distintos, a hipótese da seção 4 de <c>docs/PESQUISA_WIN_WDO.md</c>:
+/// o <b>M15 dá o regime</b>, o <b>M5 forma a correção</b> e o <b>stop de entrada dispara</b> na retomada.
+///
+/// <para><b>O que esta estratégia testa, exatamente.</b> Ela é o <see cref="DunniganPullbackStrategy"/> com
+/// uma única troca: a tendência deixa de ser a média do próprio M5 e passa a ser o regime do M15
+/// (<see cref="MarketRegimes"/>). Correção, stop de entrada, stop inicial e alvo são os mesmos, calculados
+/// pelos mesmos ajudantes (<see cref="PriceAction"/>). Assim a comparação entre as duas mede <b>a hipótese</b>
+/// — contexto de tempo maior vale algo? —, e não duas implementações diferentes da mesma ideia.</para>
+///
+/// <para><b>O M1 não está aqui, e isso é deliberado.</b> O desenho original pedia o gatilho no M1. O que o
+/// gatilho do M1 compra é menos atraso entre a retomada e a entrada, e o <b>stop de entrada já compra isso</b>:
+/// a ordem fica armada acima da máxima e executa no instante em que o preço toca, não no fechamento da barra
+/// seguinte. A diferença que sobra para o M1 é o atraso de <i>armar</i> a ordem. Medir a versão M1 exige
+/// histórico de M1 que o banco ainda não tem com profundidade para separar dentro e fora da amostra.</para>
+///
+/// <para><b>Nada disto é evidência de vantagem.</b> O regime sai do mesmo preço que a correção; é a mesma
+/// informação em outra escala. A estratégia existe para ser medida contra a versão sem o regime, nos mesmos
+/// dados, fora da amostra — e para ser descartada se não passar.</para>
+/// </summary>
+public sealed class RegimePullbackStrategy(
+    int setupBars,
+    int emaPeriod,
+    decimal adxMin,
+    decimal offsetAtr,
+    decimal targetR,
+    int endHhmm) : IStrategy
+{
+    private const int AtrPeriod = 14;
+
+    public string Key => StrategyKeys.RegimePullback;
+
+    /// <summary>
+    /// O mínimo, contado como se as barras recebidas já fossem do tempo maior.
+    ///
+    /// <para>Num tempo menor são necessárias mais barras — M5 precisa de três por intervalo de M15 —, e
+    /// essas primeiras barras simplesmente não geram sinal: <see cref="MarketRegimes.Detect"/> devolve
+    /// "não sei" e a estratégia fica de fora. Pedir aqui o pior caso (M1, 1.200 barras) seria obrigar todo
+    /// histórico curto a ser rejeitado pelo motor por causa de um aquecimento que a própria estratégia já
+    /// sabe esperar.</para>
+    /// </summary>
+    public int WarmupBars => MarketRegimes.LookbackBars + AtrPeriod + setupBars + 2;
+
+    public StrategySignal Evaluate(History history, PositionContext position)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(position);
+        var regime = MarketRegimes.Detect(history, emaPeriod, adxMin);
+
+        if (position.Direction != PositionDirection.Flat)
+        {
+            // Saída pelo regime, não por indicador novo: a posição existe porque o M15 apontava para um lado.
+            // Regime desconhecido mantém a posição — o stop na corretora é que protege, e sair por falta de
+            // informação seria decidir no escuro.
+            var against = position.Direction == PositionDirection.Long
+                ? regime is MarketRegime.Down
+                : regime is MarketRegime.Up;
+            return against ? StrategySignal.Flat : new StrategySignal(position.Direction);
+        }
+
+        if (regime is null || regime == MarketRegime.Sideways)
+        {
+            return StrategySignal.Flat;
+        }
+
+        if (history.Current.Time is not { } time)
+        {
+            return StrategySignal.Flat;
+        }
+
+        var local = MarketData.B3Calendar.LocalTime(time);
+        if ((local.Hour * 100) + local.Minute > endHhmm)
+        {
+            return StrategySignal.Flat;
+        }
+
+        if (!history.Has(Math.Max(AtrPeriod + 1, setupBars + 1)))
+        {
+            return StrategySignal.Flat;
+        }
+
+        var offset = Indicators.Atr(history, AtrPeriod) * offsetAtr;
+
+        if (regime == MarketRegime.Up && PriceAction.IsSequence(history, setupBars, down: true))
+        {
+            var entry = history.Current.High + offset;
+            var stop = PriceAction.Extreme(history, setupBars, low: true) - offset;
+            var risk = entry - stop;
+            return risk > 0 ? new StrategySignal(PositionDirection.Long, stop, entry + (risk * targetR), entry) : StrategySignal.Flat;
+        }
+
+        if (regime == MarketRegime.Down && PriceAction.IsSequence(history, setupBars, down: false))
+        {
+            var entry = history.Current.Low - offset;
+            var stop = PriceAction.Extreme(history, setupBars, low: false) + offset;
+            var risk = stop - entry;
+            return risk > 0 ? new StrategySignal(PositionDirection.Short, stop, entry - (risk * targetR), entry) : StrategySignal.Flat;
+        }
+
+        return StrategySignal.Flat;
     }
 }

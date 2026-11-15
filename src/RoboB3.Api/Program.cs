@@ -20,6 +20,12 @@ if (args is ["comparar-protecao", ..])
     return await ProtectionComparisonCommand.RunAsync(args);
 }
 
+if (args is ["medir-estrategia", ..])
+{
+    CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
+    return await StrategyMeasurementCommand.RunAsync(args);
+}
+
 if (args is ["coletar-intradiario", ..])
 {
     CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");

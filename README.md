@@ -89,6 +89,31 @@ Na aba **Backtest** do painel:
 - O caixa parado rende CDI (taxa em `Backtest:RiskFreeRatePercent`; **ajuste para o CDI atual**). O IR da renda fixa não é descontado.
 - Futuros: WIN rende R$ 0,20 por ponto e WDO R$ 10,00 por ponto, com venda a descoberto permitida. O backtest de WIN/WDO depende dos dados intradiários do MT5 (Fase 4).
 
+### Medir uma hipótese de entrada
+
+Estratégia nova ou filtro novo passa por **cinco critérios, nos dois futuros**, antes de qualquer
+conversa sobre ligar: profit factor acima de 1 **com custos e fora da amostra**; PBO abaixo de 0,5 na
+grade inteira; Sharpe observado acima do limiar que o acaso entrega no melhor de N tentativas;
+expectativa por operação com a margem de 95% **não cruzando zero**; e drawdown não pior que o da
+estratégia de comparação. Reprovar um reprova a hipótese — eles não se compensam.
+
+```powershell
+dotnet run --project src/RoboB3.Api -- medir-estrategia regime-pullback dunnigan-pullback M5 1200
+```
+
+O segundo argumento é a **estratégia de comparação** (ou `-` para nenhuma). A pergunta é sempre "isto
+é melhor que aquilo", nos mesmos dados, com os mesmos custos e o mesmo risco por operação. Zerando os
+custos, a mesma medição separa "a entrada não tem vantagem" de "a vantagem existe e o custo a come":
+
+```powershell
+dotnet run --project src/RoboB3.Api -- medir-estrategia regime-pullback dunnigan-pullback M5 1200 `
+  --Backtest:FeesPercent=0 --Backtest:SlippageTicks=0 --Backtest:FuturesFeePerContract=0
+```
+
+Toda medição grava um experimento no banco, com a grade, o período e os custos usados. Os resultados
+ficam em [docs/PESQUISA_WIN_WDO.md](docs/PESQUISA_WIN_WDO.md) — inclusive os reprovados, que são a
+maioria e a parte útil.
+
 > Backtest bom não garante lucro futuro. Desconfie de resultados que só aparecem dentro da amostra.
 
 ## Operação simulada (paper trading) com o MetaTrader 5
@@ -112,7 +137,7 @@ Travas da operação simulada:
 
 Os horários e o risco por operação ficam na seção `PaperTrading` do `appsettings.json`.
 
-O worker também grava barras intradiárias (M5 de WIN/WDO e os tempos gráficos das alocações), o que permite **backtest de day trade**: escolha um tempo gráfico intradiário na aba Backtest e marque "zerar na última barra de cada pregão".
+O worker também grava barras intradiárias (M1, M5 e M15 de WIN/WDO, e os tempos gráficos das alocações), o que permite **backtest de day trade**: escolha um tempo gráfico intradiário na aba Backtest e marque "zerar na última barra de cada pregão".
 
 > **Contratos futuros:** o robô usa o contrato vigente (WIN → WINZ26). Perto do vencimento, a liquidez migra para o próximo contrato antes da troca automática; em day trade isso não deixa posição aberta, mas preste atenção nos últimos dias antes do vencimento.
 
