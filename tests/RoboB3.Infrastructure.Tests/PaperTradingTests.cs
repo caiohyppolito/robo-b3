@@ -27,6 +27,9 @@ internal sealed class FakeFeed(FakeTimeProvider clock) : IMarketDataFeed
 
     public bool? IsDemo { get; set; } = true;
 
+    /// <summary>Conta logada no terminal. Nula quando a corretora não informa.</summary>
+    public long? Login { get; set; } = 1;
+
     public decimal Price { get; set; } = 130_000m;
 
     public decimal Spread { get; set; } = 5m;
@@ -43,7 +46,7 @@ internal sealed class FakeFeed(FakeTimeProvider clock) : IMarketDataFeed
     public async Task<FeedStatus> GetStatusAsync(CancellationToken cancellationToken)
     {
         await Task.Delay(Delay, cancellationToken);
-        return new FeedStatus(Connected, "teste", "Servidor", 1, IsDemo, "Corretora", Connected ? null : "terminal fechado");
+        return new FeedStatus(Connected, "teste", "Servidor", Login, IsDemo, "Corretora", Connected ? null : "terminal fechado");
     }
 
     public Task<string> ResolveSymbolAsync(Asset asset, CancellationToken cancellationToken) =>
@@ -180,7 +183,10 @@ public class PaperTradingTests
         public Task<TradingState> GetAsync(CancellationToken cancellationToken) => Task.FromResult(state);
     }
 
-    private PaperTradingService Service(RoboB3DbContext? context = null, ProtectionOptions? protection = null)
+    private PaperTradingService Service(
+        RoboB3DbContext? context = null,
+        ProtectionOptions? protection = null,
+        long? expectedLogin = null)
     {
         var db = context ?? _db;
         return new(
@@ -207,6 +213,7 @@ public class PaperTradingTests
             Protection = protection ?? new ProtectionOptions(),
         }),
         Options.Create(new TradingCapitalOptions()),
+        Options.Create(new Application.Execution.ExecutionOptions { ExpectedLogin = expectedLogin }),
         _clock,
         NullLogger<PaperTradingService>.Instance);
     }
@@ -909,6 +916,84 @@ public class PaperTradingTests
         Assert.Equal(0m, update.Stop % 5m);
         Assert.Equal(ProtectionSettings.CurrentVersion, position.ProtectionVersion);
         Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "stop.movido");
+    }
+
+    [Fact]
+    public async Task Conta_diferente_da_esperada_trava_o_robo_antes_de_operar()
+    {
+        // 15/11/2026: o terminal estava logado em uma conta demo de outra corretora, em USD e sem símbolo
+        // da B3. O robô pedia WIN e levava 404 a cada ciclo, sem travar — 30 pregões assim pareceriam
+        // "rodando". Conferir só o tipo da conta não pega isso: as duas eram demo.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Login = 2_000_000_002L;
+
+        var report = await Service(expectedLogin: 1_000_000_001L).RunCycleAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Opened);
+        Assert.True(_state.IsHalted);
+        Assert.Contains("2000000002", _state.HaltReason);
+        Assert.Empty(await _db.PaperPositions.ToListAsync());
+        Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "conta.divergente");
+    }
+
+    [Fact]
+    public async Task Conta_divergente_registra_uma_vez_e_segue_avisando_no_relatorio()
+    {
+        // A conferência roda a cada ciclo. Registrar sempre encheria a trilha de auditoria com a mesma
+        // linha (um ciclo por minuto = milhares por semana) e esconderia o resto. A mensagem, sim,
+        // repete: é ela que diz no painel por que o robô está parado.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Login = 2_000_000_002L;
+
+        await Service(expectedLogin: 1_000_000_001L).RunCycleAsync(CancellationToken.None);
+        var segundo = await Service(expectedLogin: 1_000_000_001L).RunCycleAsync(CancellationToken.None);
+
+        var registros = (await _db.AuditEntries.ToListAsync()).Count(a => a.Action == "conta.divergente");
+        Assert.Equal(1, registros);
+        Assert.Contains(segundo.Messages, m => m.Contains("2000000002", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Conta_esperada_igual_a_logada_opera_normalmente()
+    {
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Login = 1_000_000_001L;
+
+        var report = await Service(expectedLogin: 1_000_000_001L).RunCycleAsync(CancellationToken.None);
+
+        Assert.False(_state.IsHalted, _state.HaltReason);
+        Assert.Equal(1, report.Opened);
+    }
+
+    [Fact]
+    public async Task Sem_conta_esperada_configurada_o_robo_nao_trava()
+    {
+        // A conferência é opcional: quem não configurou não deve descobrir isso com o robô travado.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Login = null;
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.False(_state.IsHalted, _state.HaltReason);
+        Assert.Equal(1, report.Opened);
+    }
+
+    [Fact]
+    public async Task Conta_nao_informada_com_conta_esperada_trava_o_robo()
+    {
+        // Esperar uma conta e não conseguir conferir qual é não é "está tudo bem".
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Login = null;
+
+        await Service(expectedLogin: 1_000_000_001L).RunCycleAsync(CancellationToken.None);
+
+        Assert.True(_state.IsHalted);
+        Assert.Empty(await _db.PaperPositions.ToListAsync());
     }
 
     [Fact]

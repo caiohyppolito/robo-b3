@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using RoboB3.Application.Abstractions;
 using RoboB3.Application.Backtesting;
+using RoboB3.Application.Execution;
 using RoboB3.Application.Learning;
 using RoboB3.Domain.Analysis;
 using RoboB3.Domain.Audit;
@@ -44,6 +45,7 @@ public sealed partial class PaperTradingService(
     IOptions<PaperTradingOptions> paperOptions,
     IOptions<BacktestOptions> backtestOptions,
     IOptions<TradingCapitalOptions> capitalOptions,
+    IOptions<ExecutionOptions> executionOptions,
     TimeProvider clock,
     ILogger<PaperTradingService> logger)
 {
@@ -71,8 +73,22 @@ public sealed partial class PaperTradingService(
         }
 
         var cycle = await StartCycleAsync(mode, cancellationToken);
-        if (ExecutionPolicy.FindAccountMismatch(mode, status.Connected, status.IsDemo) is { } mismatch)
+        var mismatch = ExecutionPolicy.FindAccountMismatch(
+            mode, status.Connected, status.IsDemo, status.Login, executionOptions.Value.ExpectedLogin);
+        if (mismatch is not null)
         {
+            // Auditar na transição, não a cada ciclo: a conferência roda sempre, e um registro por
+            // ciclo encheria a trilha com a mesma linha até esconder o que importa. Quem já parou por
+            // outro motivo e tem a conta errada aparece na mensagem e no log, que repetem sem custo.
+            if (!cycle.State.IsHalted)
+            {
+                audit.Record(new AuditEntry("conta.divergente", Actor, mismatch, cycle.Now));
+            }
+
+            // Este ciclo volta aqui: sem logar, um robô parado por conta errada não deixa rastro em
+            // arquivo nenhum — e foi justamente a falha silenciosa que motivou esta conferência.
+            cycle.Messages.Add(mismatch);
+            LogMessage(mode.Describe(), mismatch);
             Halt(cycle, mismatch);
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return new CycleReport(true, 0, 0, cycle.Messages);

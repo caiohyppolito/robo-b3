@@ -59,4 +59,42 @@ public class ExecutionPolicyTests
     {
         Assert.Equal(mismatch, ExecutionPolicy.FindAccountMismatch(mode, connected, isDemo) is not null);
     }
+
+    [Theory]
+    // Conta esperada igual à logada: segue.
+    [InlineData(1_000_000_001L, 1_000_000_001L, false)]
+    // Outra conta, também demo: é o caso de 15/11/2026, e tem de travar.
+    [InlineData(1_000_000_001L, 2_000_000_002L, true)]
+    // Sem conta esperada, a conferência não existe.
+    [InlineData(null, 2_000_000_002L, false)]
+    // Esperar uma conta e não saber qual está logada não é "tudo certo".
+    [InlineData(1_000_000_001L, null, true)]
+    public void Detecta_conta_diferente_da_esperada(long? expected, long? logged, bool mismatch)
+    {
+        var reason = ExecutionPolicy.FindAccountMismatch(
+            ExecutionMode.Mt5Demo, feedConnected: true, accountIsDemo: true, logged, expected);
+
+        Assert.Equal(mismatch, reason is not null);
+    }
+
+    [Fact]
+    public void O_motivo_da_conta_divergente_diz_as_duas_contas()
+    {
+        // A mensagem é o que aparece no painel e no registro: sem os dois números, quem investiga depois
+        // do pregão não sabe o que estava logado nem o que era esperado.
+        var reason = ExecutionPolicy.FindAccountMismatch(
+            ExecutionMode.Mt5Demo, feedConnected: true, accountIsDemo: true, 2_000_000_002L, 1_000_000_001L);
+
+        Assert.NotNull(reason);
+        Assert.Contains("1000000001", reason, StringComparison.Ordinal);
+        Assert.Contains("2000000002", reason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Simulado_nao_confere_conta_nenhuma()
+    {
+        // No simulado não há corretora: exigir conta certa travaria o robô por nada.
+        Assert.Null(ExecutionPolicy.FindAccountMismatch(
+            ExecutionMode.Paper, feedConnected: false, accountIsDemo: null, null, 1_000_000_001L));
+    }
 }

@@ -242,6 +242,24 @@ Publica a API e os workers em `C:\RoboB3\app`, registra as três tarefas e manda
 `C:\RoboB3\logs` — caminho fixo, nunca pasta temporária, porque já perdemos o diagnóstico de uma
 queda por causa disso. O robô continua travado e o envio de ordens continua desligado.
 
+**Segredos.** O `user-secrets` é por usuário e o ASP.NET Core só o lê em Development; publicado em
+Release, nada disso chega à tarefa. Por isso o instalador copia os valores para
+`C:\RoboB3\ambiente.cmd`, com ACL restrita (você, SYSTEM e Administradores), e cada processo o carrega
+antes de subir. O token do conector sai do mesmo `Mt5Gateway:Token` da API, para os dois não divergirem.
+Nada disso entra no repositório. Para trocar um segredo depois, **não precisa de administrador**:
+
+```powershell
+dotnet user-secrets set "Auth:SigningKey" "<novo>" --project src\RoboB3.Api
+.\deploy\instalar-servicos.ps1 -SomenteConfig         # republica e regenera o ambiente, sem tocar nas tarefas
+Get-ScheduledTask -TaskName RoboB3-* | Restart-ScheduledTask
+```
+
+**Conta esperada.** `Execution:ExpectedLogin` é o número da conta que o robô espera no MT5; se o
+terminal estiver logado em outra, ele **trava** com os dois números na mensagem, em vez de pedir
+símbolos que não existem ali e levar 404 em silêncio a cada ciclo. Vazio desliga a conferência.
+
+Para ler o log com acento certo: `Get-Content C:\RoboB3\logs\workers.log -Encoding UTF8 -Tail 40 -Wait`.
+
 ### 3b. Ou subir à mão (quatro terminais)
 
 ```powershell

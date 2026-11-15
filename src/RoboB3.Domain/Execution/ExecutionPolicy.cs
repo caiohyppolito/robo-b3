@@ -74,8 +74,19 @@ public static class ExecutionPolicy
         }
     }
 
-    /// <summary>Motivo para travar o robô se a conta logada não corresponde ao modo, ou nulo se está tudo certo.</summary>
-    public static string? FindAccountMismatch(ExecutionMode mode, bool feedConnected, bool? accountIsDemo)
+    /// <summary>
+    /// Motivo para travar o robô se a conta logada não corresponde ao modo, ou nulo se está tudo certo.
+    ///
+    /// <para><paramref name="expectedLogin"/> nulo desliga a conferência de qual conta é; com valor, uma
+    /// conta diferente trava o robô. O tipo da conta não cobre isso: duas contas demo de corretoras
+    /// diferentes passam na conferência de tipo e têm símbolos, moeda e especificação diferentes.</para>
+    /// </summary>
+    public static string? FindAccountMismatch(
+        ExecutionMode mode,
+        bool feedConnected,
+        bool? accountIsDemo,
+        long? accountLogin = null,
+        long? expectedLogin = null)
     {
         if (!mode.SendsToBroker())
         {
@@ -87,8 +98,24 @@ public static class ExecutionPolicy
             return $"MetaTrader 5 desconectado no modo {mode.Describe()}.";
         }
 
-        return accountIsDemo == mode.RequiresDemoAccount()
+        if (accountIsDemo != mode.RequiresDemoAccount())
+        {
+            return $"A conta logada no MT5 não corresponde ao modo {mode.Describe()}.";
+        }
+
+        if (expectedLogin is null)
+        {
+            return null;
+        }
+
+        if (accountLogin is null)
+        {
+            return $"O MT5 não informou o número da conta, e o robô espera a conta {expectedLogin}.";
+        }
+
+        return accountLogin == expectedLogin
             ? null
-            : $"A conta logada no MT5 não corresponde ao modo {mode.Describe()}.";
+            : $"Conta divergente no MT5: o robô espera {expectedLogin} e está logada {accountLogin}. "
+                + "Troque a conta no terminal, ou ajuste Execution:ExpectedLogin se a conta certa é esta.";
     }
 }
