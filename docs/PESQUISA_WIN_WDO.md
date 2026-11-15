@@ -197,6 +197,12 @@ atraso), não a informação.
 
 **O que falta:** não há M1 no banco (só M5). Medir isto exige coletar M1 de WIN e WDO primeiro.
 
+**Medido em 15/11/2026, com gatilho em M5 — reprovado.** A versão com os papéis separados (M15 para o
+regime, M5 para a formação, stop de entrada para o gatilho) está implementada como `regime-pullback` e
+não passa: profit factor 0,79 no WIN e 0,63 no WDO fora da amostra, e **0,85 e 0,91 zerando todos os
+custos**. O aviso escrito acima — de que EMA, ADX e VWAP são a mesma informação em escalas diferentes
+— foi confirmado pela medição. Números e ressalvas na **seção 10.1**.
+
 ### As outras hipóteses, e o que já se sabe de cada
 
 | hipótese | estado | próximo passo honesto |
@@ -413,10 +419,10 @@ Tratar explicitamente é item de P1.
 
 | # | O que | Critério de aceite |
 |---|---|---|
-| P2.1 | Coletar **M1** de WIN e WDO | `IntradayDataWorker` com M1; ao menos 12 meses no banco |
-| P2.2 | Estratégia de três tempos (M15 regime, M5 formação, M1 gatilho), com as definições da seção 4 | PBO < 0,5 **e** Sharpe observado acima do limiar do acaso **e** profit factor > 1 **com** custos, fora da amostra, nos dois ativos |
-| P2.3 | Rompimento com reteste, como variante do `level-breakout` | mesmo critério, medido contra o rompimento direto nos mesmos sinais |
-| P2.4 | `level-bounce` restrito ao regime lateral do M15 | mesmo critério |
+| P2.1 | Coletar **M1** de WIN e WDO | **feito** em 15/11/2026: M1 e M15 entram em toda coleta, e 453.348 barras foram puxadas de uma vez. O M1 cobre 7,5 meses (25/03/2026 a 13/11/2026) — menos que os 12 pedidos, porque o terminal não serve mais do que isso; a janela cresce sozinha daqui pra frente |
+| P2.2 | Estratégia de três tempos (M15 regime, M5 formação, M1 gatilho), com as definições da seção 4 | **medido em 15/11/2026 — REPROVADO** (`regime-pullback`, 1 de 5 critérios; profit factor 0,79 e 0,63, e **0,85 e 0,91 com custo zero**). Gatilho medido em M5, não M1, pela profundidade do histórico. Seção 10.1 |
+| P2.3 | Rompimento com reteste, como variante do `level-breakout` | **medido em 15/11/2026 — REPROVADO** (`level-retest`, 3 de 5 no WDO e 2 de 5 no WIN). Deu o único profit factor acima de 1 da história do projeto (1,10 no WDO) e ele **não sobrevive** aos outros quatro critérios. Reduz drawdown pela metade: fica como candidato de execução. Seção 10.2 |
+| P2.4 | `level-bounce` restrito ao regime lateral do M15 | **medido em 15/11/2026 — REPROVADO** (`level-bounce-lateral`, 2 de 5). O filtro **piora** o profit factor nos dois ativos (0,90 → 0,81 e 0,84 → 0,76): remove mais operações boas que ruins. Seção 10.3 |
 
 ### Critérios objetivos para aprovar ou rejeitar qualquer melhoria
 
@@ -446,3 +452,151 @@ abertura, o alvo de 5%, os "3 toques" e o trailing stop do InvestBot.
   aproveitável nos outros, mas sem licença nada é copiável e sem regra de operação nada é mensurável.
 - **Nada aqui autoriza operar com dinheiro real.** O diagnóstico central do projeto continua sendo
   que as entradas atuais não extraem vantagem do mercado neste tempo gráfico.
+
+---
+
+## 10. P2 medido em 15/11/2026: as três hipóteses de entrada, e as três reprovadas
+
+Período: M5 de WIN e WDO, 21/08/2023 a 13/11/2026 (40 meses). Parâmetros escolhidos com os
+primeiros 70%; avaliação em **4 janelas sucessivas** que a escolha nunca viu (25/11/2025 a
+13/11/2026). Custos de praxe: 0,03% + R$ 0,50/contrato + 1 tick de slippage. PBO por CSCV com 70
+partições sobre a **grade inteira**. Reproduzível com
+`dotnet run --project src/RoboB3.Api -- medir-estrategia <chave> <base> M5 1200`, e cada rodada
+gravou um experimento no banco com a grade, o período e os custos usados.
+
+**Leia a coluna do CDI antes de qualquer outra.** O caixa parado rende CDI na simulação, como numa
+conta remunerada de verdade. O CDI do período foi de **13,4%**. Nenhuma das linhas abaixo chega
+perto disso — e todas as que mostram retorno positivo o mostram porque o CDI pagou mais do que a
+estratégia perdeu.
+
+### 10.1 P2.2 — três tempos gráficos (M15 regime, M5 formação, M5 gatilho): **reprovado**
+
+Implementado como `regime-pullback`: é o `dunnigan-pullback` com **uma única troca** — a tendência
+deixa de ser a média do próprio M5 e passa a ser o regime do M15 (EMA subindo e ADX mínimo, pelas
+definições da seção 4). Correção, stop de entrada, stop inicial e alvo são os mesmos, calculados
+pelos mesmos ajudantes. Assim a comparação mede a hipótese, não duas implementações.
+
+**O M1 ficou fora, e isso é uma mudança do desenho original.** O que o gatilho de M1 compra é menos
+atraso entre a retomada e a entrada, e o **stop de entrada já compra isso**: a ordem fica armada
+acima da máxima e executa quando o preço toca, não no fechamento da barra seguinte. O que sobraria
+para o M1 é o atraso de *armar* a ordem. E há a razão que decide: o banco tem **7,5 meses** de M1
+(25/03/2026 a 13/11/2026, ~160 pregões). Dividido em dentro e fora da amostra, sobram ~80 pregões
+de cada lado, e um PBO sobre uma grade nessa janela é evidência fraca. A coleta de M1 já roda sozinha
+a cada ciclo; em um ano a versão com gatilho de M1 passa a ser mensurável de primeira classe.
+
+| | WIN | WDO |
+|---|--:|--:|
+| operações fora da amostra | 309 | 141 |
+| **profit factor (com custos)** | **0,79** | **0,63** |
+| expectativa/op (± 95%) | −19,79 ± 22,61 | −38,31 ± 33,74 |
+| drawdown (base `dunnigan`) | 3,12% (0,97%) | 1,11% (0,90%) |
+| retorno (CDI no período) | 5,81% (13,45%) | 7,39% (13,34%) |
+| PBO | 0,129 | 0,314 |
+| Sharpe mensal × limiar do acaso | −0,4774 × 0,6212 | −0,4878 × 0,2387 |
+| **profit factor zerando TODOS os custos** | **0,85** | **0,91** |
+
+**Passa 1 dos 5 critérios** (PBO), nos dois ativos. Reprova profit factor, Sharpe, expectativa e
+drawdown.
+
+**A linha que importa é a última: sem custo nenhum, o profit factor continua abaixo de 1.** O ganho
+bruto é menor que a perda bruta antes de pagar qualquer taxa. Isto não é um problema de custo — é
+**ausência de vantagem na entrada**, e repete para esta hipótese nova exatamente o diagnóstico que a
+seção 1 já tinha para as oito estratégias antigas. O custo não é a causa do prejuízo; é o que
+transforma um empate ruim em prejuízo claro.
+
+**PBO baixo aqui não é consolo, é agravante.** PBO 0,129 significa que a grade escolhe de forma
+estável: a estratégia não perdeu por azar numa célula sorteada, ela perde de forma reprodutível em
+qualquer célula.
+
+**O que o regime do M15 fez, com cuidado para não afirmar demais.** A comparação direta de número de
+operações entre as duas estratégias é **confundida** na maior parte das linhas, porque a otimização
+escolheu correções de tamanhos diferentes para cada uma (`setupBars=3` para o regime, `setupBars=4`
+para a base). O **único par controlado** — WDO sem custos, `setupBars=3` nas duas — dá 141 operações
+contra 131: o regime do M15 admite praticamente a **mesma quantidade** de entradas que a média do
+próprio M5, e não muito mais. Nesse par o regime é até **melhor** (0,91 contra 0,62); no WIN é
+**pior** (0,85 contra 0,95). Ou seja: **o efeito da troca não tem sinal consistente entre os dois
+ativos**, o que é mais uma confirmação do que a seção 4 já dizia — WIN e WDO são ativos diferentes, e
+parâmetro calibrado em um não vale no outro. Nenhum dos dois chega a 1.
+
+### 10.2 P2.3 — rompimento com reteste: **reprovado**, e é o caso mais instrutivo da rodada
+
+Implementado como `level-retest`: a mesma regra do `level-breakout`, com o gatilho trocado. Em vez
+de entrar no rompimento, espera o preço **voltar a tocar** o nível rompido sem perdê-lo no
+fechamento, dentro de uma janela de 6 barras. Stop e alvo pela mesma fórmula, de propósito, para a
+comparação medir o gatilho e não um stop diferente disfarçado.
+
+| com custos | WIN reteste | WIN rompimento | WDO reteste | WDO rompimento |
+|---|--:|--:|--:|--:|
+| operações | 120 | 364 | 104 | 217 |
+| profit factor | 0,85 | 0,89 | **1,10** | 0,91 |
+| expectativa/op (± 95%) | −27,33 ± 70,86 | −19,46 ± 41,85 | **+14,35 ± 71,21** | −14,76 ± 49,36 |
+| drawdown | 2,44% | 5,82% | 0,98% | 3,55% |
+| PBO (grade de 72 células) | 0,457 | — | 0,014 | — |
+| Sharpe mensal × limiar | 0,0162 × 0,3258 | — | 0,1155 × 0,6908 | — |
+
+**O WDO passou em 3 dos 5 critérios**, com profit factor **acima de 1** e expectativa **positiva**.
+É o número mais bonito que este projeto já produziu numa hipótese de entrada. E ele **não é real**.
+Quatro razões, todas medidas:
+
+1. **A margem de 95% engole o resultado.** +14,35 ± 71,21 por operação é indistinguível de zero. São
+   104 operações; a incerteza é cinco vezes o efeito.
+2. **O Sharpe não passa do limiar do acaso.** 0,1155 contra 0,6908 — e o limiar é alto justamente
+   porque a grade tem 72 células. É o desconto de "melhor de N tentativas" fazendo o seu trabalho.
+3. **Não replica no outro ativo.** WIN dá 0,85, com PBO 0,457, que é o valor que o puro ruído produz.
+4. **Zerando os custos, a ordem se inverte.** O reteste cai para 0,88 e o rompimento direto sobe para
+   1,03 no WDO; e o PBO do WIN vai a **0,729**, ou seja, a vencedora dentro da amostra fica abaixo da
+   mediana fora dela na maioria das partições. Ressalva honesta: ao mudar os custos a otimização
+   escolheu **outras células** (`stopAtr` e `targetR` diferentes), então a inversão não é a mesma
+   célula piorando — é a escolha da grade mudando de lugar, o que é o próprio sintoma de uma grade
+   que não carrega informação.
+
+Este é o falso positivo clássico, e os cinco critérios existem exatamente para pegá-lo. Com três
+critérios de cinco e um profit factor de 1,10, a tentação de chamar isso de descoberta é real — e
+seria a quinta vez que este projeto encontraria "vantagem" num pedaço de histórico.
+
+**O que sobra de aproveitável, e é a parte útil:** o reteste **corta operações pela metade e reduz o
+drawdown substancialmente** em 3 das 4 comparações (2,44% contra 5,82% no WIN; 0,98% contra 3,55% no
+WDO; 0,76% contra 3,35% no WDO sem custos), mantendo o profit factor na mesma faixa de 0,85–0,91.
+Ele não cria vantagem — **reduz risco pelo mesmo resultado**. Se alguma entrada deste projeto algum
+dia tiver vantagem, o gatilho de reteste é o jeito mais barato de tomá-la. Fica registrado como
+candidato, não como aprovação: a medição acima não sustenta ligar nada.
+
+### 10.3 P2.4 — `level-bounce` restrito ao regime lateral do M15: **reprovado**
+
+Implementado como `level-bounce-lateral`: o mesmo toque no nível, só nos momentos em que o M15 não
+tem direção (EMA(21) sem inclinação **ou** ADX(14) < 20). Mesma grade do original.
+
+| com custos | WIN lateral | WIN original | WDO lateral | WDO original |
+|---|--:|--:|--:|--:|
+| operações | 207 | 592 | 151 | 279 |
+| profit factor | **0,81** | **0,90** | **0,76** | **0,84** |
+| expectativa/op (± 95%) | −31,15 ± 45,57 | −18,08 ± 34,36 | −47,17 ± 68,20 | −37,09 ± 62,08 |
+| drawdown | 4,00% | 6,78% | 3,11% | 6,18% |
+| PBO (54 células) | 0,100 | — | 0,200 | — |
+
+**O filtro faz o contrário do que a hipótese dizia.** Ele corta de 592 para 207 operações no WIN e de
+279 para 151 no WDO, reduz o drawdown nos dois — e **piora o profit factor nos dois** (0,90 → 0,81 e
+0,84 → 0,76). Quer dizer: entre as operações que o filtro remove, há proporcionalmente **mais boas
+que ruins**. A intuição de que "um nível segura num mercado sem tendência" não se sustenta nestes
+dados, ou pelo menos a definição de lateral por EMA e ADX do M15 não seleciona os momentos em que ela
+valeria.
+
+É o mesmo padrão já registrado na seção 4 para o filtro de ADX, agora mais forte: o filtro melhora o
+drawdown porque **opera menos**, e operar menos não é o mesmo que operar melhor.
+
+### 10.4 O que estas três medições mudam no diagnóstico do projeto
+
+- **O diagnóstico central fica mais forte, não mais fraco.** Eram oito estratégias sem vantagem
+  bruta; agora são onze. E a medição com custo zero do P2.2 fecha a dúvida que ainda cabia: a falta de
+  vantagem está **na entrada**, não no custo.
+- **Nenhum dos três mecanismos propostos é inútil como código** — os dois últimos reduzem drawdown
+  de forma consistente. Mas reduzir risco de uma entrada sem vantagem é reduzir o tamanho do
+  prejuízo, não produzi-lo menor que zero.
+- **O caminho de "mais um filtro" parece esgotado neste tempo gráfico.** Três filtros/gatilhos novos,
+  medidos com a régua fixada antes, e nenhum atravessa. Insistir numa quarta variação da mesma
+  família tem retorno esperado baixo.
+- **O que ainda não foi tentado e não é "mais um filtro":** dado que o projeto não tem (fluxo de
+  ordens, livro, negócio a negócio — e o `mt5-gateway` não expõe), e horizonte diferente do
+  intradiário de 5 minutos. As duas são mudanças de premissa, não de parâmetro.
+- **Nada aqui autoriza operar.** As três entradas estão no catálogo e **nenhuma está alocada**; o
+  robô segue travado, o envio de ordens segue desligado e a conta real nunca foi ligada.
