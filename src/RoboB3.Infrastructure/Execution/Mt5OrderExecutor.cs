@@ -84,6 +84,9 @@ internal sealed class Mt5OrderExecutor(HttpClient http, ExecutionMode mode) : IO
     public async Task<decimal?> GetEquityAsync(CancellationToken cancellationToken) =>
         (await http.GetFromJsonAsync<AccountDto>("account", Json, cancellationToken))?.Equity;
 
+    public async Task<decimal?> GetFreeMarginAsync(CancellationToken cancellationToken) =>
+        (await http.GetFromJsonAsync<AccountDto>("account", Json, cancellationToken))?.MarginFree;
+
     private static async Task<string> ReadDetailAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
         try
@@ -119,7 +122,7 @@ internal sealed class Mt5OrderExecutor(HttpClient http, ExecutionMode mode) : IO
 
     internal sealed record ClosingPriceDto(long Ticket, decimal? Price);
 
-    internal sealed record AccountDto(decimal Equity, bool IsDemo);
+    internal sealed record AccountDto(decimal Equity, bool IsDemo, decimal MarginFree);
 
     internal sealed record DetailDto(JsonElement? Detail);
 }

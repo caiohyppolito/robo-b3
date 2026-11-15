@@ -410,6 +410,13 @@ public sealed partial class PaperTradingService(
         var options = paperOptions.Value;
         var instrument = InstrumentSpec.For(asset);
         var contract = await feed.ResolveSymbolAsync(asset, cancellationToken);
+        var spec = await ContractSpecAsync(cycle, contract, instrument, cancellationToken);
+        if (cycle.State.IsHalted && spec is null && cycle.Mode.SendsToBroker())
+        {
+            // Especificação divergente travou o robô neste ciclo: não avalia mais nada deste ativo.
+            return;
+        }
+
         var candles = await feed.GetBarsAsync(asset, contract, assignment.Timeframe, options.BarsToLoad, cancellationToken);
 
         // Decide-se só com barras fechadas, como no backtest: a barra só conta depois que o horário de fim dela passou.
@@ -480,12 +487,14 @@ public sealed partial class PaperTradingService(
                     reasons.Add($"estratégia {assignment.StrategyKey}");
                 }
 
-                // O spread entra como folga mínima do stop: numa venda o stop dispara no ask, e no WIN o
-                // spread são 5 pontos. A cotação já veio do cache do ciclo (ApplyStopsAsync a buscou).
+                // Folga mínima do stop: o maior entre o spread e a distância que a corretora exige. O
+                // spread porque numa venda o stop dispara no ask (no WIN, 5 pontos); a distância da
+                // corretora porque dentro dela a alteração é recusada. A cotação já veio do cache do
+                // ciclo (ApplyStopsAsync a buscou).
                 var spread = cycle.Quotes.TryGetValue(position.ContractSymbol, out var cached) && cached.Ask > cached.Bid
                     ? cached.Ask - cached.Bid
                     : 0m;
-                reasons.Add(ApplyProtection(position, instrument, history, spread));
+                reasons.Add(ApplyProtection(position, instrument, history, Math.Max(spread, spec?.MinStopDistance ?? 0m)));
                 await FlushStopAsync(cycle, position, installed, string.Join("; ", reasons), cancellationToken);
                 decision.Conclude(DecisionOutcome.Held,
                     $"Mantém a posição {Describe(position.Direction)} de {position.Quantity}; stop {position.Stop?.ToString("N2", PtBr) ?? "—"} ({string.Join("; ", reasons)}).");
@@ -681,6 +690,33 @@ public sealed partial class PaperTradingService(
             return;
         }
 
+        // A corretora recusa stop mais perto do preço do que a distância mínima dela. Recusar aqui, com o
+        // motivo, é melhor que mandar e levar recusa — ou pior, a ordem executar e o stop não ficar.
+        // A especificação já está no cache do ciclo: quem avaliou a alocação a leu e conferiu.
+        var spec = await ContractSpecAsync(cycle, contract, instrument, cancellationToken);
+        if (spec?.MinStopDistance is > 0 && stopDistance is { } planned && planned < spec.MinStopDistance)
+        {
+            var reason = $"stop de {planned.ToString("N2", PtBr)} está dentro da distância mínima de "
+                + $"{spec.MinStopDistance.ToString("N2", PtBr)} que a corretora exige.";
+            cycle.Messages.Add($"{contract}: entrada recusada, {reason}");
+            decision.Conclude(DecisionOutcome.Blocked, $"Entrada recusada: {reason}");
+            return;
+        }
+
+        if (spec?.MarginInitial is > 0 && cycle.Mode.SendsToBroker()
+            && await cycle.Executor.GetFreeMarginAsync(cancellationToken) is { } freeMargin)
+        {
+            var required = spec.MarginInitial * quantity;
+            if (required > freeMargin)
+            {
+                var reason = $"garantia de {required.ToString("C2", PtBr)} para {quantity} contrato(s) não cabe "
+                    + $"na margem livre de {freeMargin.ToString("C2", PtBr)}.";
+                cycle.Messages.Add($"{contract}: entrada recusada, {reason}");
+                decision.Conclude(DecisionOutcome.Blocked, $"Entrada recusada: {reason}");
+                return;
+            }
+        }
+
         decimal? stop = stopDistance is > 0 ? instrument.RoundToTick(price - ((int)target * stopDistance.Value)) : null;
         decimal? takeProfit = signal.TargetPrice is { } signalTarget
             ? instrument.RoundToTick(price + ((int)target * Math.Abs(signalTarget - (signal.EntryStop ?? history.Current.Close))))
@@ -868,6 +904,64 @@ public sealed partial class PaperTradingService(
 
     private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
 
+    /// <summary>
+    /// Lê a especificação do contrato na corretora, uma vez por ciclo, e confere contra a que o robô supõe.
+    /// Divergência TRAVA o robô.
+    ///
+    /// <para>Até 15/11/2026 ninguém conferia isto: <see cref="InstrumentSpec"/> guarda tick e valor do
+    /// ponto em tabela fixa no código, e o conector lia <c>symbol_info</c> só para o modo de preenchimento.
+    /// Se a B3 mudasse a especificação, ou se o contrato resolvido não fosse o esperado, o dimensionamento
+    /// e o arredondamento do stop ficariam errados <b>em silêncio</b> — e errado em silêncio é pior que
+    /// recusado com motivo.</para>
+    ///
+    /// <para>Conector que não sabe responder (simulação interna) não trava nada: devolve nulo, e a folga do
+    /// stop volta a ser o spread. Campo que a corretora não informou também não trava — não se exige
+    /// conferência de número que não existe.</para>
+    /// </summary>
+    private async Task<BrokerContractSpec?> ContractSpecAsync(
+        Cycle cycle,
+        string contract,
+        InstrumentSpec instrument,
+        CancellationToken cancellationToken)
+    {
+        if (cycle.Specs.TryGetValue(contract, out var cached))
+        {
+            return cached;
+        }
+
+        BrokerContractSpec? spec = null;
+        try
+        {
+            spec = await feed.GetSymbolSpecAsync(contract, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidOperationException)
+        {
+            cycle.Messages.Add($"{contract}: especificação do contrato indisponível no conector ({ex.Message}).");
+        }
+
+        cycle.Specs[contract] = spec;
+        if (spec is null)
+        {
+            return null;
+        }
+
+        if (ContractSpecCheck.FindDivergence(instrument, spec) is { } divergence)
+        {
+            Halt(cycle, divergence + " Confira o contrato e o cadastro do ativo antes de liberar.");
+            audit.Record(new AuditEntry("contrato.divergente", Actor, divergence, cycle.Now));
+            cycle.Specs[contract] = null;
+            return null;
+        }
+
+        if (ContractSpecCheck.IsIncomplete(spec))
+        {
+            cycle.Messages.Add($"{contract}: a corretora não informou tick ou valor do tick; "
+                + "a especificação do robô não pôde ser conferida neste ciclo.");
+        }
+
+        return spec;
+    }
+
     private static async Task<decimal?> BrokerEquityAsync(Cycle cycle, CancellationToken cancellationToken)
     {
         if (!cycle.BrokerEquityLoaded)
@@ -957,6 +1051,9 @@ public sealed partial class PaperTradingService(
         public RiskLimits Limits { get; } = limits;
 
         public Dictionary<string, Quote> Quotes { get; } = [];
+
+        /// <summary>Especificação de cada contrato, lida uma vez por ciclo. Ausente = conector não respondeu.</summary>
+        public Dictionary<string, BrokerContractSpec?> Specs { get; } = [];
 
         public List<string> Messages { get; } = [];
 

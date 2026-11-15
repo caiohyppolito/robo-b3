@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from gateway.backends import Mt5Backend
+from gateway.backends import GatewayError, Mt5Backend
 from gateway.config import Settings
 from gateway.orders import OrderIn
 
@@ -108,3 +108,64 @@ def test_stop_movel_preserva_o_alvo(monkeypatch):
 
     assert fake.requests[-1]["tp"] == 130_400.0
     assert fake.position.sl == 129_900
+
+
+# ---------------------------------------------------------- especificação do contrato
+
+
+class FakeMt5Spec(FakeMt5):
+    """Terminal que devolve a especificação do WIN como a B3 informa."""
+
+    ORDER_TYPE_BUY = 0
+
+    def __init__(self, margin_initial: float = 0.0, calc: float | None = None) -> None:
+        super().__init__(keeps_sl_on_deal=True)
+        self.margin_initial = margin_initial
+        self.calc = calc
+
+    def symbol_info(self, symbol):
+        return NS(filling_mode=0, digits=0, point=5.0, trade_tick_size=5.0, trade_tick_value=1.0,
+                  trade_contract_size=1.0, volume_min=1.0, volume_step=1.0, volume_max=100.0,
+                  trade_stops_level=20, trade_freeze_level=10, margin_initial=self.margin_initial)
+
+    def order_calc_margin(self, order_type, symbol, volume, price):
+        return self.calc
+
+
+def test_especificacao_vem_da_corretora_com_stops_level_em_preco(monkeypatch):
+    spec = backend(monkeypatch, FakeMt5Spec()).spec("WINZ26")
+
+    assert spec["tickSize"] == 5.0
+    assert spec["tickValue"] == 1.0
+    assert spec["volumeStep"] == 1.0
+    # 20 pontos x R$ 5,00 de ponto = 100 de distância mínima, já em preço.
+    assert spec["stopsLevel"] == 100.0
+    assert spec["freezeLevel"] == 50.0
+
+
+def test_garantia_declarada_pela_corretora_tem_precedencia(monkeypatch):
+    spec = backend(monkeypatch, FakeMt5Spec(margin_initial=1_234.0, calc=999.0)).spec("WINZ26")
+
+    assert spec["marginInitial"] == 1_234.0
+
+
+def test_sem_garantia_declarada_usa_o_calculo_do_terminal(monkeypatch):
+    spec = backend(monkeypatch, FakeMt5Spec(margin_initial=0.0, calc=987.0)).spec("WINZ26")
+
+    assert spec["marginInitial"] == 987.0
+
+
+def test_sem_garantia_nenhuma_devolve_zero_e_nao_derruba(monkeypatch):
+    # Zero significa "a corretora não informou": o robô não bloqueia por um número que não existe.
+    spec = backend(monkeypatch, FakeMt5Spec(margin_initial=0.0, calc=None)).spec("WINZ26")
+
+    assert spec["marginInitial"] == 0.0
+
+
+def test_simbolo_inexistente_vira_404(monkeypatch):
+    fake = FakeMt5Spec()
+    fake.symbol_info = lambda symbol: None
+    with pytest.raises(GatewayError) as error:
+        backend(monkeypatch, fake).spec("NAOEXISTE")
+
+    assert error.value.status == 404

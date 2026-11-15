@@ -57,7 +57,8 @@ Para testar sem o MT5 (preços sintéticos, mercado sempre aberto), defina `$env
 | `GET /rates/{símbolo}?timeframe=M5&count=400` | Últimas barras (a última ainda está em formação) |
 | `GET /history/{raiz}?timeframe=M5&count=20000` | Histórico longo; para futuros, usa a série contínua se existir |
 | `GET /tick/{símbolo}` | Bid, ask, último e horário |
-| `GET /account` | Tipo da conta (demo/real), saldo e patrimônio |
+| `GET /symbols/{símbolo}/spec` | Especificação do contrato **como a corretora informa**: tick, valor do tick, volumes, distância mínima do stop (`stopsLevel`), zona de congelamento e garantia de um contrato |
+| `GET /account` | Tipo da conta (demo/real), saldo, patrimônio e **margem livre** |
 | `GET /positions` | Posições abertas na corretora (com o número mágico) |
 | `POST /orders` | Ordem a mercado, com stop opcional (só com `ROBOB3_ORDERS`) |
 | `POST /positions/{ticket}/stop` | Atualiza o stop de uma posição na corretora |

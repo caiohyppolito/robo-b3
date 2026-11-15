@@ -69,6 +69,14 @@ internal sealed class FakeFeed(FakeTimeProvider clock) : IMarketDataFeed
 
     public Task<Quote> GetQuoteAsync(string feedSymbol, CancellationToken cancellationToken) =>
         Task.FromResult(new Quote(feedSymbol, Price - Spread, Price + Spread, Price, clock.GetUtcNow()));
+
+    /// <summary>Especificação que o conector devolve. Nulo simula conector que não sabe responder.</summary>
+    public BrokerContractSpec? Spec { get; set; } =
+        new("WINZ26", TickSize: 5m, TickValue: 1m, VolumeMin: 1m, VolumeStep: 1m, VolumeMax: 100m,
+            StopsLevel: 0m, FreezeLevel: 0m, MarginInitial: 0m);
+
+    public Task<BrokerContractSpec?> GetSymbolSpecAsync(string feedSymbol, CancellationToken cancellationToken) =>
+        Task.FromResult(Spec is null ? null : Spec with { Symbol = feedSymbol });
 }
 
 /// <summary>Corretora em memória (compensação por símbolo), com recusas e stops controlados pelo teste.</summary>
@@ -128,6 +136,11 @@ internal sealed class FakeBroker(Domain.Execution.ExecutionMode mode) : IOrderEx
         Task.FromResult(ClosingPrices.TryGetValue(ticket, out var price) ? price : (decimal?)null);
 
     public Task<decimal?> GetEquityAsync(CancellationToken cancellationToken) => Task.FromResult<decimal?>(Equity);
+
+    /// <summary>Margem livre na corretora fictícia. Nulo simula conta que não informa.</summary>
+    public decimal? FreeMargin { get; set; } = 1_000_000m;
+
+    public Task<decimal?> GetFreeMarginAsync(CancellationToken cancellationToken) => Task.FromResult(FreeMargin);
 }
 
 internal sealed class FakeExecutors(IOrderExecutor paper, IOrderExecutor broker) : IOrderExecutorFactory
@@ -934,4 +947,94 @@ public class PaperTradingTests
         Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "stop.conciliado");
     }
 
+    [Fact]
+    public async Task Especificacao_divergente_da_corretora_trava_o_robo()
+    {
+        // A tabela do robô diz que o ponto do WIN vale R$ 0,20 (tick de 5 valendo R$ 1,00). Se a corretora
+        // disser outra coisa, o dimensionamento e o arredondamento do stop estariam errados em silêncio.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Spec = _feed.Spec! with { TickValue = 5m };
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.True(_state.IsHalted);
+        Assert.Equal(0, report.Opened);
+        Assert.Empty(_broker.Sent);
+        Assert.Contains("valor do ponto", _state.HaltReason, StringComparison.Ordinal);
+        Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "contrato.divergente");
+    }
+
+    [Fact]
+    public async Task Especificacao_que_confere_nao_impede_a_operacao()
+    {
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.False(_state.IsHalted);
+        Assert.Equal(1, report.Opened);
+    }
+
+    [Fact]
+    public async Task Conector_sem_especificacao_nao_trava_nada()
+    {
+        // Simulação interna e conector antigo não sabem responder: isso não é divergência.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Spec = null;
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.False(_state.IsHalted);
+        Assert.Equal(1, report.Opened);
+    }
+
+    [Fact]
+    public async Task Stop_dentro_da_distancia_minima_recusa_a_entrada_em_vez_de_mandar()
+    {
+        // A estratégia pede stop de 3 ATRs (com BarRange 10, cerca de 60 pontos) e a corretora exige 500.
+        // Mandar levaria recusa — ou pior, a ordem executaria e o stop não ficaria registrado.
+        _feed.BarRange = 10m;
+        await AssignAsync("WIN", StrategyKeys.RsiMeanReversion);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Spec = _feed.Spec! with { StopsLevel = 500m };
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Opened);
+        Assert.Empty(_broker.Sent);
+        Assert.False(_state.IsHalted);
+    }
+
+    [Fact]
+    public async Task Garantia_insuficiente_recusa_a_entrada()
+    {
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _feed.Spec = _feed.Spec! with { MarginInitial = 20_000m };
+        _broker.FreeMargin = 1_000m;
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.Equal(0, report.Opened);
+        Assert.Empty(_broker.Sent);
+        Assert.Contains(report.Messages, m => m.Contains("margem livre", StringComparison.Ordinal));
+        // Não cabe na garantia não é divergência: o robô não trava, só não entra.
+        Assert.False(_state.IsHalted);
+    }
+
+    [Fact]
+    public async Task Garantia_nao_informada_nao_bloqueia_a_entrada()
+    {
+        // marginInitial zero significa "a corretora não informou": não se bloqueia por número inexistente.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        _broker.FreeMargin = 1m;
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.Equal(1, report.Opened);
+    }
 }

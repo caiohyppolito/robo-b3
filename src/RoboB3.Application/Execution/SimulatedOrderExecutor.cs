@@ -28,4 +28,6 @@ public sealed class SimulatedOrderExecutor(IOptions<BacktestOptions> options) : 
     public Task<decimal?> GetClosingPriceAsync(long ticket, CancellationToken cancellationToken) => Task.FromResult<decimal?>(null);
 
     public Task<decimal?> GetEquityAsync(CancellationToken cancellationToken) => Task.FromResult<decimal?>(null);
+
+    public Task<decimal?> GetFreeMarginAsync(CancellationToken cancellationToken) => Task.FromResult<decimal?>(null);
 }

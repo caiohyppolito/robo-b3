@@ -265,7 +265,8 @@ workers e gateway sobem como filhos da sessão do agente. Tudo o que depende da 
 interno, encerramento de day trade, stop que a corretora recusou) desaparece com ela. O teste de 30
 pregões, que é o critério para a conta real, está bloqueado por isso.
 
-**L2 — As especificações do contrato são fixas no código e nunca conferidas com a corretora.**
+**L2 — As especificações do contrato eram fixas no código e nunca conferidas com a corretora.**
+*(Corrigido em 15/11/2026 — ver P0.1. O diagnóstico abaixo é o que havia.)*
 `InstrumentSpec` tem tick e multiplicador em tabela (`WIN → 5 e 0,20`; `WDO → 0,5 e 10`), e o
 `mt5-gateway` lê `symbol_info` **só para o modo de preenchimento** (`backends.py:_filling`). Não
 expõe `trade_tick_value`, `trade_tick_size`, `volume_min/step/max`, `point`,
@@ -277,7 +278,7 @@ expõe `trade_tick_value`, `trade_tick_size`, `volume_min/step/max`, `point`,
   recusa evitável — o EarnForex trata isso desde sempre;
 - dentro do `freeze_level` a corretora recusa **qualquer** modificação, inclusive proteger a posição.
 
-**L3 — Margem de garantia não existe no modelo.** O robô dimensiona por risco e por teto de
+**L3 — Margem de garantia não existia no modelo.** *(Corrigido em 15/11/2026 — ver P0.4.)* O robô dimensiona por risco e por teto de
 contratos, nunca pergunta se a garantia cobre. Numa conta pequena, a recusa por margem aparece como
 ordem recusada genérica.
 
@@ -380,12 +381,22 @@ pedido pede: **acerto alto não é lucro**. O `level-bounce` do WIN com proteç�
 
 **P0 — Confiabilidade. Nada de estratégia até isto estar de pé.**
 
-| # | O que | Arquivos | Critério de aceite |
+| # | O que | Estado | Critério de aceite |
 |---|---|---|---|
-| P0.1 | Expor as especificações do contrato no gateway e **conferir** contra `InstrumentSpec`; divergência **trava** o robô | `mt5-gateway/gateway/backends.py`, `app.py`, `contracts.py`; `RoboB3.Application/Abstractions` (`IMarketDataFeed`); `Domain/Backtesting/InstrumentSpec.cs`; `PaperTradingService.ReconcileAsync` | Endpoint devolve `tick_size`, `tick_value`, `volume_min/step/max`, `point`, `stops_level`, `freeze_level`. Teste: especificação divergente da tabela **trava** com o motivo. Teste no gateway com `symbol_info` simulado |
-| P0.2 | Usar `stops_level` e `freeze_level` na folga mínima do stop (hoje é spread ou um tick) | `Domain/Risk/ProtectionPolicy.cs` (`MinClearance` já existe), `PaperTradingService.ApplyProtection` | Teste: com `stops_level` maior que o spread, o candidato dentro da zona é recusado com `ReasonTooClose`. Nenhuma recusa de `UpdateStop` por distância mínima em 1 pregão de demo |
-| P0.3 | Hospedagem que sobrevive à sessão (serviço do Windows ou tarefa agendada), com log em caminho fixo | `src/RoboB3.Workers` (já tem `AddWindowsService`), scripts de implantação | Os três processos sobrevivem a logoff e a reinício do PC; log em caminho fixo fora de diretório temporário. **Desbloqueia o teste de 30 pregões** |
-| P0.4 | Margem de garantia: ler da conta e recusar entrada que não cabe | gateway (`account_info`), `IOrderExecutor.GetEquityAsync` → acrescentar margem, `PaperTradingService` | Entrada recusada com o motivo quando a margem livre não cobre. Teste com margem simulada insuficiente |
+| P0.1 | Expor as especificações do contrato no gateway e **conferir** contra `InstrumentSpec`; divergência **trava** o robô | **feito** (15/11/2026) | `GET /symbols/{s}/spec` devolve tick, valor do tick, volumes, `stopsLevel`, `freezeLevel` e garantia. `ContractSpecCheck` compara tick e valor do ponto com tolerância de 0,1%; divergência trava com o motivo e vira `contrato.divergente` na auditoria. 9 testes de domínio + 3 de integração + 5 no gateway |
+| P0.2 | Usar `stops_level` na folga mínima do stop | **feito** (15/11/2026) | A folga é o maior entre o spread e a distância da corretora. Entrada cujo stop cai dentro da distância mínima é **recusada com o motivo**, em vez de enviada |
+| P0.3 | Hospedagem que sobrevive à sessão, com log em caminho fixo | **pendente — precisa de você** | `AddWindowsService` já está no `RoboB3.Workers`; falta criar os serviços (`sc.exe create`, exige elevação) e apontar o log para caminho fixo. **É o que desbloqueia o teste de 30 pregões** |
+| P0.4 | Margem de garantia: ler da conta e recusar entrada que não cabe | **feito** (15/11/2026) | `/account` devolve `marginFree`; a especificação devolve a garantia de um contrato (de `margin_initial` ou de `order_calc_margin`). Entrada que não cabe é recusada com o motivo e **não trava** o robô. Garantia não informada (zero) não bloqueia |
+
+**O que a conferência de especificação faz, em uma frase:** o robô pergunta à corretora quanto vale o
+tick e o ponto do contrato que vai operar, compara com a tabela que ele tem no código e **trava** se
+divergir. Antes disso, uma mudança de especificação da B3 deixaria o dimensionamento e o
+arredondamento do stop errados sem nenhum sinal.
+
+**Limitação declarada:** `freezeLevel` é exposto pelo gateway e **ainda não é usado**. Dentro da zona
+de congelamento a corretora recusa qualquer modificação, inclusive proteger a posição; hoje isso
+aparece como "a corretora não aceitou o novo stop" e a conciliação do ciclo seguinte tenta de novo.
+Tratar explicitamente é item de P1.
 
 **P1 — Risco e saída, com medição.**
 

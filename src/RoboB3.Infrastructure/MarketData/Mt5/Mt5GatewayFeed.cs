@@ -64,6 +64,16 @@ internal sealed class Mt5GatewayFeed(HttpClient http) : IMarketDataFeed
         return new Quote(tick.Symbol, tick.Bid, tick.Ask, tick.Last > 0 ? tick.Last : (tick.Bid + tick.Ask) / 2, tick.Time);
     }
 
+    public async Task<BrokerContractSpec?> GetSymbolSpecAsync(string feedSymbol, CancellationToken cancellationToken)
+    {
+        var spec = await http.GetFromJsonAsync<SpecDto>(
+            $"symbols/{Uri.EscapeDataString(feedSymbol)}/spec", Json, cancellationToken);
+        return spec is null
+            ? null
+            : new BrokerContractSpec(spec.Symbol, spec.TickSize, spec.TickValue, spec.VolumeMin, spec.VolumeStep,
+                spec.VolumeMax, spec.StopsLevel, spec.FreezeLevel, spec.MarginInitial);
+    }
+
     /// <summary>
     /// Barras do MT5 viram candles do ativo do cadastro (ex.: WINZ26 → WIN).
     /// Candles diários usam a mesma chave do Yahoo: meia-noite UTC da data do pregão.
@@ -103,4 +113,15 @@ internal sealed class Mt5GatewayFeed(HttpClient http) : IMarketDataFeed
     internal sealed record RatesDto(string Symbol, IReadOnlyList<BarDto> Bars);
 
     internal sealed record TickDto(string Symbol, decimal Bid, decimal Ask, decimal Last, DateTimeOffset Time);
+
+    internal sealed record SpecDto(
+        string Symbol,
+        decimal TickSize,
+        decimal TickValue,
+        decimal VolumeMin,
+        decimal VolumeStep,
+        decimal VolumeMax,
+        decimal StopsLevel,
+        decimal FreezeLevel,
+        decimal MarginInitial);
 }

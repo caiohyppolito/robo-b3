@@ -33,6 +33,8 @@ class Backend(Protocol):
 
     def tick(self, symbol: str) -> dict: ...
 
+    def spec(self, symbol: str) -> dict: ...
+
     def account(self) -> dict: ...
 
     def positions(self) -> list[dict]: ...
@@ -143,6 +145,58 @@ class Mt5Backend:
             raise GatewayError(f"Sem cotação de {symbol}.", 404)
         return {"symbol": symbol, "bid": tick.bid, "ask": tick.ask, "last": tick.last, "time": self._utc(tick.time)}
 
+    def spec(self, symbol: str) -> dict:
+        """Especificação do contrato como a CORRETORA informa, não como o robô supõe.
+
+        Existe porque o robô tinha tick e multiplicador numa tabela fixa no código. Se a B3 mudar a
+        especificação, ou se o símbolo resolvido não for o esperado, o dimensionamento e o
+        arredondamento do stop ficam errados em silêncio. Aqui o número vem da fonte, e quem compara é
+        o robô -- divergência trava.
+
+        `stopsLevel` e `freezeLevel` vêm em PREÇO, já multiplicados pelo ponto: é a distância mínima
+        que a corretora exige entre o preço e o stop, e a zona em que ela recusa qualquer modificação.
+        Sem eles o robô manda stop que leva recusa evitável.
+        """
+        self._ensure()
+        self._select(symbol)
+        info = self._mt5.symbol_info(symbol)
+        if info is None:
+            raise GatewayError(f"Símbolo {symbol} não encontrado no MT5.", 404)
+        point = float(getattr(info, "point", 0.0) or 0.0)
+        return {
+            "symbol": symbol,
+            "digits": int(getattr(info, "digits", 0) or 0),
+            "point": point,
+            "tickSize": float(getattr(info, "trade_tick_size", 0.0) or 0.0),
+            "tickValue": float(getattr(info, "trade_tick_value", 0.0) or 0.0),
+            "contractSize": float(getattr(info, "trade_contract_size", 0.0) or 0.0),
+            "volumeMin": float(getattr(info, "volume_min", 0.0) or 0.0),
+            "volumeStep": float(getattr(info, "volume_step", 0.0) or 0.0),
+            "volumeMax": float(getattr(info, "volume_max", 0.0) or 0.0),
+            "stopsLevel": float(getattr(info, "trade_stops_level", 0) or 0) * point,
+            "freezeLevel": float(getattr(info, "trade_freeze_level", 0) or 0) * point,
+            "marginInitial": self._margin_for_one(symbol, info),
+        }
+
+    def _margin_for_one(self, symbol: str, info) -> float:
+        """Garantia de um contrato. Zero quando a corretora não informa — e aí o robô não bloqueia.
+
+        `margin_initial` costuma vir zerado quando a corretora usa tabela de taxa; nesse caso vale o
+        cálculo do próprio terminal (`order_calc_margin`), que não envia ordem nenhuma.
+        """
+        declared = float(getattr(info, "margin_initial", 0.0) or 0.0)
+        if declared > 0:
+            return declared
+        calc = getattr(self._mt5, "order_calc_margin", None)
+        tick = self._mt5.symbol_info_tick(symbol)
+        if calc is None or tick is None or not getattr(tick, "ask", 0):
+            return 0.0
+        try:
+            value = calc(self._mt5.ORDER_TYPE_BUY, symbol, 1.0, tick.ask)
+        except Exception:  # noqa: BLE001 - cálculo indisponível não pode derrubar a consulta
+            return 0.0
+        return float(value or 0.0)
+
     # ---------- Ordens (Fase 5) ----------
 
     def account(self) -> dict:
@@ -151,7 +205,8 @@ class Mt5Backend:
         if info is None:
             raise GatewayError("Conta não identificada no MT5.", 503)
         return {"login": info.login, "isDemo": info.trade_mode == self._mt5.ACCOUNT_TRADE_MODE_DEMO,
-                "balance": info.balance, "equity": info.equity, "currency": info.currency}
+                "balance": info.balance, "equity": info.equity, "currency": info.currency,
+                "marginFree": float(getattr(info, "margin_free", 0.0) or 0.0)}
 
     def positions(self) -> list[dict]:
         self._ensure()
@@ -363,10 +418,31 @@ class FakeBackend:
         return {"symbol": symbol, "bid": last - spread, "ask": last + spread, "last": last, "time": now.isoformat()}
 
 
+    def spec(self, symbol: str) -> dict:
+        """Especificação simulada igual à da B3, para o robô exercitar a conferência sem o MT5."""
+        root = self._root(symbol)
+        tick = 5.0 if root in ("WIN", "IND") else 0.5 if root in ("WDO", "DOL") else 0.01
+        tick_value = 1.0 if root in ("WIN", "IND") else 5.0 if root in ("WDO", "DOL") else 0.01
+        return {
+            "symbol": symbol,
+            "digits": 0 if root in ("WIN", "IND") else 2 if root in ("WDO", "DOL") else 2,
+            "point": tick,
+            "tickSize": tick,
+            "tickValue": tick_value,
+            "contractSize": 1.0,
+            "volumeMin": 1.0,
+            "volumeStep": 1.0,
+            "volumeMax": 100.0,
+            "stopsLevel": 0.0,
+            "freezeLevel": 0.0,
+            "marginInitial": 0.0,
+        }
+
     # ---------- Ordens simuladas (conta demo fictícia, compensação por símbolo) ----------
 
     def account(self) -> dict:
-        return {"login": 0, "isDemo": True, "balance": 100_000.0, "equity": 100_000.0, "currency": "BRL"}
+        return {"login": 0, "isDemo": True, "balance": 100_000.0, "equity": 100_000.0, "currency": "BRL",
+                "marginFree": 100_000.0}
 
     def _spread(self, symbol: str) -> float:
         root = self._root(symbol)

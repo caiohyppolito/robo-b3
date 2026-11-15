@@ -10,6 +10,7 @@
 - A IA (`RoboB3.Domain/Learning`) só pode vetar entradas (`ISignalFilter`); nunca cria operações nem bloqueia saídas. Modelos só são promovidos com evidência fora da amostra (`PromotionPolicy`).
 - Paper trading (`RoboB3.Domain/Paper`, `PaperTradingService`) usa as mesmas regras do backtest (`PositionSizer`, `RiskManager`, estratégias) e decide só em barras fechadas. O conector `mt5-gateway/` (Python) só envia ordens com `ROBOB3_ORDERS` ligado e a conta do tipo certo (`gateway/orders.py`).
 - Execução (`RoboB3.Domain/Execution`): modos Simulado, MT5 demo e MT5 real; troca só via `ExecutionPolicy`. O cliente HTTP de ordens não pode ter retry automático (ordem duplicada). Divergência com a corretora trava o robô.
+- A especificação do contrato (tick, valor do ponto) é conferida contra a corretora a cada ciclo (`ContractSpecCheck`, `GET /symbols/{s}/spec`); divergência trava o robô. Não voltar a supor tick ou multiplicador sem conferir.
 - Horários de pregão em Brasília via `B3Calendar`; candles diários são gravados à meia-noite UTC da data do pregão.
 - Mudou o modelo EF? Gere migração: `dotnet ef migrations add <Nome> --project src/RoboB3.Infrastructure --output-dir Persistence/Migrations`.
 - Nunca versionar segredos: usar `user-secrets` ou variáveis de ambiente.

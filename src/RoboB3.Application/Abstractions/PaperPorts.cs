@@ -29,6 +29,12 @@ public interface IMarketDataFeed
     Task<IReadOnlyList<Candle>> GetHistoryAsync(Asset asset, Timeframe timeframe, int count, CancellationToken cancellationToken);
 
     Task<Quote> GetQuoteAsync(string feedSymbol, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Especificação do contrato como a corretora informa (tick, valor do tick, volumes, distância mínima
+    /// do stop, garantia). Nulo quando o conector não sabe responder — na simulação interna, por exemplo.
+    /// </summary>
+    Task<BrokerContractSpec?> GetSymbolSpecAsync(string feedSymbol, CancellationToken cancellationToken);
 }
 
 /// <summary>Livro do robô (conta, posições e execuções), separado por modo de execução.</summary>

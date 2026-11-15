@@ -46,6 +46,10 @@ def create_app(settings: Settings, backend: Backend | None = None) -> FastAPI:
     def tick(symbol: str) -> dict:
         return backend.tick(symbol.upper())
 
+    @app.get("/symbols/{symbol}/spec", dependencies=[Depends(authorize)])
+    def spec(symbol: str) -> dict:
+        return backend.spec(symbol.upper())
+
     # ---------- Ordens (Fase 5): desligadas por padrão; ver ROBOB3_ORDERS ----------
 
     @app.get("/account", dependencies=[Depends(authorize)])

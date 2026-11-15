@@ -37,6 +37,15 @@ public interface IOrderExecutor
 
     /// <summary>Patrimônio da conta na corretora, para abrir o livro do modo; nulo na simulação.</summary>
     Task<decimal?> GetEquityAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Margem livre na corretora, para recusar entrada que não cabe na garantia; nulo na simulação.
+    ///
+    /// <para>Margem não é capital arriscável: o risco por operação é sempre % do patrimônio. Isto responde
+    /// outra pergunta — se a ordem cabe na garantia —, e sem ela a recusa por margem chegava como ordem
+    /// recusada genérica, depois do envio.</para>
+    /// </summary>
+    Task<decimal?> GetFreeMarginAsync(CancellationToken cancellationToken);
 }
 
 public interface IOrderExecutorFactory
