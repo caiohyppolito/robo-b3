@@ -238,7 +238,7 @@ que é o critério para a conta real, não sobrevive a isso. Num PowerShell **co
 .\deploy\instalar-servicos.ps1 -Remover     # desfaz
 ```
 
-Publica a API e os workers em `C:\RoboB3pp`, registra as três tarefas e manda todo o log para
+Publica a API e os workers em `C:\RoboB3\app`, registra as três tarefas e manda todo o log para
 `C:\RoboB3\logs` — caminho fixo, nunca pasta temporária, porque já perdemos o diagnóstico de uma
 queda por causa disso. O robô continua travado e o envio de ordens continua desligado.
 
