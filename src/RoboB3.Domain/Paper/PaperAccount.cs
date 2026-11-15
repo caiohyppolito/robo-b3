@@ -74,7 +74,8 @@ public sealed class PaperAccount
         ArgumentNullException.ThrowIfNull(positions);
         var exposures = positions
             .Select(p => new PositionExposure(p.Symbol, p.IsFuture ? MarketData.AssetClass.Future : MarketData.AssetClass.Stock,
-                p.Quantity * (int)p.Direction, p.Notional))
+                p.Quantity * (int)p.Direction, p.Notional,
+                ProtectionPolicy.OpenRisk(p.Direction, p.MarkPrice, p.Stop, p.Quantity, p.Multiplier, p.RiskPerUnit)))
             .ToList();
         return new PortfolioSnapshot(Math.Max(0, Equity(positions)), DayStartEquity, PeakEquity, exposures);
     }

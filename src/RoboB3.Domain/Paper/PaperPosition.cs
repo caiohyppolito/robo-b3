@@ -50,6 +50,7 @@ public sealed class PaperPosition
         Quantity = Guard.Positive(quantity, nameof(quantity));
         EntryPrice = Guard.Positive(entryPrice, nameof(entryPrice));
         Stop = stop;
+        RiskPerUnit = stop is { } initial ? Math.Abs(EntryPrice - initial) : 0m;
         Multiplier = Guard.Positive(multiplier, nameof(multiplier));
         IsFuture = isFuture;
         EntryCost = entryCost;
@@ -87,6 +88,16 @@ public sealed class PaperPosition
 
     public decimal? Stop { get; private set; }
 
+    /// <summary>
+    /// R: distância entre a entrada efetiva e o stop INICIAL aceito. Fica guardado porque o stop se move e
+    /// o risco inicial é a régua de tudo — ativação do acompanhamento, empate e múltiplos de R no extrato.
+    /// Zero quando a entrada não teve stop.
+    /// </summary>
+    public decimal RiskPerUnit { get; private set; }
+
+    /// <summary>Versão da regra de proteção que moveu o stop desta posição, quando alguma moveu.</summary>
+    public string? ProtectionVersion { get; private set; }
+
     /// <summary>Alvo de lucro (preço), quando a estratégia define um.</summary>
     public decimal? TargetPrice { get; private set; }
 
@@ -119,6 +130,9 @@ public sealed class PaperPosition
     /// <summary>Maior perda em aberto já vista, em pontos/preço, como número positivo (MAE).</summary>
     public decimal MaxAdverse { get; private set; }
 
+    /// <summary>Melhor preço visto desde a entrada; nunca pior que a própria entrada.</summary>
+    public decimal ExtremePrice => EntryPrice + ((int)Direction * MaxFavorable);
+
     public void UpdateMark(decimal price, DateTimeOffset time)
     {
         MarkPrice = Guard.Positive(price, nameof(price));
@@ -128,10 +142,26 @@ public sealed class PaperPosition
         MaxAdverse = Math.Max(MaxAdverse, -move);
     }
 
+    /// <summary>
+    /// Registra a excursão de uma barra FECHADA (máxima e mínima), como o backtest faz.
+    ///
+    /// <para>Sem isto o extremo vinha só das cotações amostradas a cada ciclo, que passam longe da máxima
+    /// real da barra. O acompanhamento do stop no robô ficaria mais frouxo que no backtest — a mesma regra
+    /// com dados piores — e o MAE/MFE do diário, que treina a IA, ficaria subestimado.</para>
+    /// </summary>
+    public void TrackBar(decimal high, decimal low)
+    {
+        var favorable = Direction == PositionDirection.Long ? high - EntryPrice : EntryPrice - low;
+        var adverse = Direction == PositionDirection.Long ? EntryPrice - low : high - EntryPrice;
+        MaxFavorable = Math.Max(MaxFavorable, favorable);
+        MaxAdverse = Math.Max(MaxAdverse, adverse);
+    }
+
     public void CountBar() => BarsHeld++;
 
     /// <summary>Stop móvel: só aperta, nunca afrouxa.</summary>
-    public bool TightenStop(decimal candidate)
+    /// <param name="protectionVersion">Regra que pediu o aperto, gravada para o extrato explicar o stop.</param>
+    public bool TightenStop(decimal candidate, string? protectionVersion = null)
     {
         var tighter = Stop is null
             || (Direction == PositionDirection.Long && candidate > Stop)
@@ -139,9 +169,29 @@ public sealed class PaperPosition
         if (tighter)
         {
             Stop = candidate;
+            if (protectionVersion is not null)
+            {
+                ProtectionVersion = protectionVersion;
+            }
         }
 
         return tighter;
+    }
+
+    /// <summary>
+    /// Adota como verdadeiro o stop que está na corretora, quando ele é MAIS protetivo que o registrado.
+    ///
+    /// <para>Existe separado de <see cref="TightenStop"/> porque não é o robô apertando a proteção: é o livro
+    /// se corrigindo. Sem isso, a catraca aprovaria como "melhora" um stop que na corretora é pior, e a
+    /// invariante valeria na nossa contabilidade, não onde o dinheiro está.</para>
+    /// </summary>
+    public void AdoptBrokerStop(decimal stop)
+    {
+        Stop = stop;
+        if (RiskPerUnit <= 0)
+        {
+            RiskPerUnit = Math.Abs(EntryPrice - stop);
+        }
     }
 
     public bool IsTargetHit(decimal bid, decimal ask) =>

@@ -44,6 +44,22 @@ public sealed record CostModel
     /// <summary>Piora de preço esperada ao executar o stop, em dinheiro por unidade.</summary>
     public decimal SlippagePerUnit(decimal tickSize, decimal multiplier) => SlippageTicks * tickSize * multiplier;
 
+    /// <summary>
+    /// Quanto o preço precisa andar a favor, por unidade, para a operação empatar: taxas de ida e volta mais
+    /// o slippage da saída. É o colchão do stop de empate — entrada não é resultado zero, porque esses custos
+    /// já foram pagos. A corretagem fica de fora porque é por ordem, não por unidade.
+    /// </summary>
+    public decimal BreakevenCushion(decimal price, decimal multiplier, decimal tickSize, bool isFuture)
+    {
+        if (multiplier <= 0)
+        {
+            return 0m;
+        }
+
+        var perUnit = (2m * VariableCostPerUnit(price * multiplier, isFuture)) + SlippagePerUnit(tickSize, multiplier);
+        return perUnit / multiplier;
+    }
+
     public decimal OrderCost(decimal notional, int quantity, bool isFuture) =>
         BrokeragePerOrder + (isFuture ? quantity * FuturesFeePerContract : notional * FeesPercent / 100m);
 

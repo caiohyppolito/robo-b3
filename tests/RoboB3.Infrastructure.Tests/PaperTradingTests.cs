@@ -167,7 +167,7 @@ public class PaperTradingTests
         public Task<TradingState> GetAsync(CancellationToken cancellationToken) => Task.FromResult(state);
     }
 
-    private PaperTradingService Service(RoboB3DbContext? context = null)
+    private PaperTradingService Service(RoboB3DbContext? context = null, ProtectionOptions? protection = null)
     {
         var db = context ?? _db;
         return new(
@@ -186,7 +186,13 @@ public class PaperTradingTests
         new AuditLog(db),
         db,
         Options.Create(new PaperTradingOptions()),
-        Options.Create(new BacktestOptions { SlippageTicks = 0, FeesPercent = 0, FuturesFeePerContract = 0 }),
+        Options.Create(new BacktestOptions
+        {
+            SlippageTicks = 0,
+            FeesPercent = 0,
+            FuturesFeePerContract = 0,
+            Protection = protection ?? new ProtectionOptions(),
+        }),
         Options.Create(new TradingCapitalOptions()),
         _clock,
         NullLogger<PaperTradingService>.Instance);
@@ -845,4 +851,84 @@ public class PaperTradingTests
         // A saída manual é no bid (129.895): 110 pontos abaixo da entrada.
         Assert.Equal(Math.Round(110m / 130_005m * 100m, 3), entry.MaePercent);
     }
+
+    /// <summary>Semeia uma posição comprada já aberta na corretora, com o stop informado nos dois lados.</summary>
+    private async Task<PaperPosition> SeedPositionAsync(
+        StrategyAssignment assignment,
+        decimal entry,
+        decimal? bookStop,
+        decimal? brokerStop,
+        long ticket = 777)
+    {
+        var account = await _db.PaperAccounts.SingleAsync();
+        var asset = await _db.Assets.SingleAsync(a => a.Symbol == "WIN");
+        var (position, _) = account.OpenPosition(assignment.Id, InstrumentSpec.For(asset), "WINZ26", assignment.StrategyKey,
+            PositionDirection.Long, 1, entry, bookStop, new CostModel(0, 0, 0, 0), null, null, _clock.GetUtcNow(), brokerTicket: ticket);
+        _db.PaperPositions.Add(position);
+        _broker.Positions.Add(new BrokerPosition(ticket, "WINZ26", Domain.Trading.OrderSide.Buy, 1, entry, brokerStop, true));
+        await _db.SaveChangesAsync();
+        return position;
+    }
+
+    [Fact]
+    public async Task Protecao_instala_stop_em_estrategia_que_nao_tem_stop()
+    {
+        // "Comprar e segurar" nunca devolve stop: antes da política de proteção, a posição ficava descoberta
+        // e a alta inteira podia voltar. Agora, depois de andar a favor, quem instala o stop é a proteção.
+        await AssignAsync("WIN", StrategyKeys.BuyAndHold);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        await Service().RunCycleAsync(CancellationToken.None);
+        var entry = (await _db.PaperPositions.SingleAsync()).EntryPrice;
+        Assert.Null((await _db.PaperPositions.SingleAsync()).Stop);
+
+        // Uma barra fechada depois, com o preço bem acima: o avanço passa da distância de acompanhamento.
+        _feed.Price = 131_000m;
+        _clock.SetUtcNow(_clock.GetUtcNow().AddMinutes(5));
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        var update = Assert.Single(_broker.StopUpdates);
+        var position = await _db.PaperPositions.SingleAsync();
+        Assert.Equal(update.Stop, position.Stop);
+        Assert.True(position.Stop > entry, string.Join(" | ", report.Messages));
+        Assert.Equal(0m, update.Stop % 5m);
+        Assert.Equal(ProtectionSettings.CurrentVersion, position.ProtectionVersion);
+        Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "stop.movido");
+    }
+
+    [Fact]
+    public async Task Stop_afrouxado_na_corretora_e_reinstalado_sem_encerrar_a_posicao()
+    {
+        // Alguém mexeu no stop por fora. Restaurar vem ANTES de arrastar qualquer coisa, e a posição não é
+        // encerrada: ali ainda existe proteção instalada, e trocar prejuízo limitado por certo seria pior.
+        // Sem avançar o relógio: a barra já foi processada, então só a conciliação age neste ciclo.
+        var assignment = await AssignAsync("WIN", StrategyKeys.SmaCross);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        await Service().RunCycleAsync(CancellationToken.None);
+        await SeedPositionAsync(assignment, entry: 129_000m, bookStop: 128_900m, brokerStop: 128_000m);
+
+        var report = await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.Contains(("WINZ26", 777L, 128_900m), _broker.StopUpdates);
+        Assert.Equal(0, report.Closed);
+        Assert.Equal(128_900m, (await _db.PaperPositions.SingleAsync()).Stop);
+        Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "stop.reinstalado");
+    }
+
+    [Fact]
+    public async Task Stop_mais_protetivo_na_corretora_e_adotado_pelo_livro()
+    {
+        // Sem isto, a catraca aprovaria como "melhora" um stop que na corretora já é melhor que ele: a
+        // invariante valeria na nossa contabilidade, não onde o dinheiro está.
+        var assignment = await AssignAsync("WIN", StrategyKeys.SmaCross);
+        _execution.ChangeTo(Domain.Execution.ExecutionMode.Mt5Demo, "teste", _clock.GetUtcNow());
+        await Service().RunCycleAsync(CancellationToken.None);
+        await SeedPositionAsync(assignment, entry: 129_000m, bookStop: 128_900m, brokerStop: 129_500m);
+
+        await Service().RunCycleAsync(CancellationToken.None);
+
+        Assert.Empty(_broker.StopUpdates);
+        Assert.Equal(129_500m, (await _db.PaperPositions.SingleAsync()).Stop);
+        Assert.Contains(await _db.AuditEntries.ToListAsync(), a => a.Action == "stop.conciliado");
+    }
+
 }

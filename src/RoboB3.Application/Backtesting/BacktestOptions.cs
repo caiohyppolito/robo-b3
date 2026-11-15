@@ -1,7 +1,49 @@
 using System.ComponentModel.DataAnnotations;
 using RoboB3.Domain.Backtesting;
+using RoboB3.Domain.Risk;
 
 namespace RoboB3.Application.Backtesting;
+
+/// <summary>
+/// Proteção da posição aberta (seção "Backtest:Protection"). O mesmo objeto alimenta o backtest e o robô:
+/// se a regra que sobe o stop fosse configurada em dois lugares, o backtest deixaria de reproduzir o robô.
+/// </summary>
+public sealed class ProtectionOptions
+{
+    /// <summary>Como medir a distância de acompanhamento: Off, Atr ou Percent.</summary>
+    public TrailMode Mode { get; set; } = ProtectionSettings.Default.Mode;
+
+    [Range(0.1, 10)]
+    public decimal ActivateAtR { get; set; } = ProtectionSettings.Default.ActivateAtR;
+
+    [Range(0.1, 20)]
+    public decimal AtrMultiple { get; set; } = ProtectionSettings.Default.AtrMultiple;
+
+    [Range(2, 200)]
+    public int AtrPeriod { get; set; } = ProtectionSettings.Default.AtrPeriod;
+
+    [Range(0.01, 100)]
+    public decimal PercentOfPrice { get; set; } = ProtectionSettings.Default.PercentOfPrice;
+
+    [Range(0.01, 1)]
+    public decimal MinStepFraction { get; set; } = ProtectionSettings.Default.MinStepFraction;
+
+    /// <summary>Avanço em R que leva o stop ao empate. Vazio desliga o empate.</summary>
+    [Range(0.1, 10)]
+    public decimal? BreakevenAtR { get; set; } = ProtectionSettings.Default.BreakevenAtR;
+
+    public bool CoverCostsAtBreakeven { get; set; } = ProtectionSettings.Default.CoverCostsAtBreakeven;
+
+    public ProtectionSettings ToDomain() => new(
+        Mode,
+        ActivateAtR,
+        AtrMultiple,
+        AtrPeriod,
+        PercentOfPrice,
+        MinStepFraction,
+        BreakevenAtR,
+        CoverCostsAtBreakeven);
+}
 
 /// <summary>Padrões de backtest (seção "Backtest" da configuração).</summary>
 public sealed class BacktestOptions
@@ -23,6 +65,9 @@ public sealed class BacktestOptions
 
     [Range(0, 100)]
     public decimal FuturesFeePerContract { get; set; } = CostModel.Default.FuturesFeePerContract;
+
+    /// <summary>Validado na construção do registro de domínio (<see cref="ProtectionOptions.ToDomain"/>).</summary>
+    public ProtectionOptions Protection { get; set; } = new();
 
     public CostModel Costs() => new(BrokeragePerOrder, FeesPercent, SlippageTicks, FuturesFeePerContract);
 }

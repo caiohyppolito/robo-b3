@@ -15,6 +15,8 @@ export interface RiskLimits {
   maxPositionPercentPerAsset: number;
   maxOpenPositions: number;
   maxFuturesContracts: number;
+  maxAggregateRiskPercent: number;
+  maxCorrelatedRiskPercent: number;
 }
 
 export interface Portfolio {

@@ -34,10 +34,32 @@ As dependências seguem a Clean Architecture: `Domain ← Application ← Infras
 | Exposição por ativo | 20% do patrimônio | Rejeita a ordem |
 | Posições abertas | 5 | Rejeita novas posições |
 | Contratos futuros | 2 (WIN + WDO) | Rejeita a ordem |
+| Risco em jogo somado | 3% do patrimônio | Rejeita a ordem |
+| Mesmo ativo e direção | 60% do teto somado | Rejeita a ordem |
 
 - Todos os limites são editáveis no painel, e cada alteração fica registrada na auditoria.
 - Ordens que **só reduzem** uma posição (zerar) são sempre aceitas, mesmo com o robô travado.
 - Destravar o robô exige ação humana. Nada destrava sozinho.
+- O **risco em jogo somado** conta a distância de cada preço até o seu stop, não o risco inicial:
+  conforme o stop sobe, a posição para de pesar no orçamento. O sub-teto por ativo e direção é a
+  trava da correlação — três compras de WIN são a mesma aposta três vezes.
+
+### Proteção da posição aberta
+
+O stop sobe junto com o lucro e nunca desce: acompanhamento a 2 ATRs do extremo favorável, ligado
+depois de 1 R de avanço, com passo mínimo de 1/8 da distância e arredondamento para o tick **mais
+distante** do preço. A mesma política roda no backtest e no robô, e cada alteração de stop fica na
+auditoria com o motivo. Se alguém mexer no stop por fora, o robô conta do stop que está na
+corretora, não do que ele anotou.
+
+Medido nos 3 anos de WIN e WDO em M5 do banco: a proteção **reduz a perda média em todos os casos**
+e, no `level-breakout` do WIN, o drawdown de 6,1% para 4,6%. Ela **não cria vantagem** — nenhuma
+estratégia tem expectativa positiva, com ou sem ela. Números, parâmetros, limitações e como
+desligar: [docs/PROTECAO_DA_POSICAO.md](docs/PROTECAO_DA_POSICAO.md).
+
+```powershell
+dotnet run --project src/RoboB3.Api -- comparar-protecao WIN M5 1095
+```
 
 ## Backtest e comparação de estratégias
 
@@ -255,3 +277,4 @@ dotnet test
 - [docs/referencias.md](docs/referencias.md): projetos de referência analisados, licenças e o que foi aproveitado
 - [docs/teste-demo-ordens.md](docs/teste-demo-ordens.md): roteiro para conferir as ordens na conta demo antes de deixar o robô operar
 - [docs/telegram.md](docs/telegram.md): avisos e comandos pelo Telegram (opcional)
+- [docs/PROTECAO_DA_POSICAO.md](docs/PROTECAO_DA_POSICAO.md): stop que sobe com o lucro e teto de risco agregado — parâmetros, o que foi medido e o que ficou de fora

@@ -104,6 +104,12 @@ public sealed class BacktestService(
 
         // O backtest herda os limites vigentes; só a exposição por ativo pode ser ajustada,
         // porque num teste de um ativo só faz sentido usar mais do que a fatia de uma carteira.
+        //
+        // O teto de risco agregado fica DESLIGADO aqui, e isso é uma limitação declarada: ele é um controle
+        // de carteira — a soma do risco em jogo em todas as posições abertas ao mesmo tempo —, e num backtest
+        // de um ativo, com uma posição por vez, não há o que somar. Ligá-lo só mudaria o resultado do
+        // "comprar e segurar", que não tem stop e serve de referência. Quem aplica esse teto é o robô, com
+        // várias alocações no ar (ver RiskManager.FindAggregateRiskBreaches).
         var limits = new RiskLimits(
             current.MaxDailyLossPercent,
             current.MaxDrawdownPercent,
@@ -130,7 +136,8 @@ public sealed class BacktestService(
             simulation.RiskFreeRatePercent ?? defaults.RiskFreeRatePercent,
             simulation.ApplyTaxes,
             flattenAtDayEnd: flattenAtDayEnd,
-            riskFreeCurve: curve);
+            riskFreeCurve: curve,
+            protection: simulation.Protection == false ? ProtectionSettings.Disabled : defaults.Protection.ToDomain());
     }
 
     internal (DateOnly From, DateOnly To) ResolvePeriod(DateOnly? from, DateOnly? to)

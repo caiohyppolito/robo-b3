@@ -14,6 +14,12 @@ if (args is ["hash-password", ..])
     return PasswordCommand.Run();
 }
 
+if (args is ["comparar-protecao", ..])
+{
+    CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
+    return await ProtectionComparisonCommand.RunAsync(args);
+}
+
 // Mensagens de negócio (motivos, eventos, decisões da IA) no formato brasileiro: 1,27 e não 1.27.
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
 

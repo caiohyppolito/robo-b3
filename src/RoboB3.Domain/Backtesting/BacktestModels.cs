@@ -15,8 +15,10 @@ public sealed record BacktestSettings
         bool applyTaxes,
         bool earnRiskFreeOnCash = true,
         bool flattenAtDayEnd = false,
-        RiskFreeCurve? riskFreeCurve = null)
+        RiskFreeCurve? riskFreeCurve = null,
+        ProtectionSettings? protection = null)
     {
+        Protection = protection ?? ProtectionSettings.Disabled;
         InitialCapital = Guard.Positive(initialCapital, nameof(initialCapital));
         RiskPerTradePercent = Guard.Percentage(riskPerTradePercent, nameof(riskPerTradePercent));
         Limits = limits ?? throw new ArgumentNullException(nameof(limits));
@@ -53,6 +55,12 @@ public sealed record BacktestSettings
 
     /// <summary>Day trade: zera a posição na última barra de cada pregão e não leva risco para o dia seguinte.</summary>
     public bool FlattenAtDayEnd { get; }
+
+    /// <summary>
+    /// Proteção da posição aberta (empate e stop que acompanha o preço). Desligada por padrão, para que
+    /// medir com e sem ela seja uma comparação e não uma mudança silenciosa de resultado.
+    /// </summary>
+    public ProtectionSettings Protection { get; }
 }
 
 public sealed record BacktestTrade(

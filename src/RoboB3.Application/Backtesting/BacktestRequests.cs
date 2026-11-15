@@ -1,12 +1,18 @@
 namespace RoboB3.Application.Backtesting;
 
 /// <summary>Parâmetros comuns de simulação.</summary>
+/// <param name="Protection">
+/// Proteção da posição aberta (empate e stop que acompanha o preço). Vazio usa a configuração vigente — a
+/// mesma do robô. <c>false</c> desliga, para medir a mesma estratégia com e sem a proteção nos mesmos dados,
+/// que é a única forma de saber se ela paga.
+/// </param>
 public sealed record SimulationSettings(
     decimal InitialCapital = 100_000m,
     decimal RiskPerTradePercent = 1m,
     decimal MaxPositionPercent = 100m,
     decimal? RiskFreeRatePercent = null,
-    bool ApplyTaxes = true);
+    bool ApplyTaxes = true,
+    bool? Protection = null);
 
 public sealed record BacktestRequest(
     string Symbol,

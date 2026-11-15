@@ -7,6 +7,18 @@ const fields: { key: keyof RiskLimits; label: string; step: string; hint: string
   { key: "maxPositionPercentPerAsset", label: "Exposição máxima por ativo (%)", step: "0.1", hint: "Ações e ETFs" },
   { key: "maxOpenPositions", label: "Posições abertas (máx.)", step: "1", hint: "Ativos diferentes ao mesmo tempo" },
   { key: "maxFuturesContracts", label: "Contratos futuros (máx.)", step: "1", hint: "Soma de WIN + WDO" },
+  {
+    key: "maxAggregateRiskPercent",
+    label: "Risco em jogo somado (%)",
+    step: "0.1",
+    hint: "Soma da perda até o stop de todas as posições abertas; 100 desliga",
+  },
+  {
+    key: "maxCorrelatedRiskPercent",
+    label: "Mesmo ativo e direção (% do agregado)",
+    step: "1",
+    hint: "Trava da correlação: três compras de WIN são a mesma aposta",
+  },
 ];
 
 export function RiskLimitsForm({ limits, onSaved }: { limits: RiskLimits; onSaved: () => void }) {

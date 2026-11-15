@@ -238,7 +238,10 @@ public sealed partial class PaperTradingService(
             if (match.Volume != position.Quantity)
             {
                 Halt(cycle, $"Volume divergente em {position.ContractSymbol}: robô {position.Quantity}, corretora {match.Volume}.");
+                continue;
             }
+
+            await ReconcileStopAsync(cycle, position, match, cancellationToken);
         }
 
         var known = cycle.Positions.Select(p => p.BrokerTicket).ToHashSet();
@@ -246,6 +249,54 @@ public sealed partial class PaperTradingService(
         {
             Halt(cycle, $"Posição do robô na corretora sem registro interno: {unknown.Symbol} {unknown.Volume} (ticket {unknown.Ticket}).");
         }
+    }
+
+    /// <summary>
+    /// Confere o stop do livro contra o que está instalado na corretora, e faz a catraca contar do stop que
+    /// realmente protege o dinheiro.
+    ///
+    /// <para>Enquanto o robô é o único que mexe na posição os dois são o mesmo número. Quando alguém mexe por
+    /// fora — mão no terminal, outra ferramenta, posição adotada depois de um reinício — eles divergem:</para>
+    ///
+    /// <list type="bullet">
+    /// <item><description>corretora MAIS protetiva: o livro se corrige e passa a contar dela. Sem isso, a
+    /// fórmula aprovaria como "melhora" um stop que na corretora é pior.</description></item>
+    /// <item><description>corretora MAIS FROUXA: reinstala o stop do livro antes de arrastar qualquer coisa.
+    /// Se a corretora recusar, a posição NÃO é encerrada — ali ainda existe proteção instalada, e trocar
+    /// prejuízo limitado por prejuízo certo seria pior.</description></item>
+    /// <item><description>sem stop na corretora: tenta instalar. Enquanto não houver, a posição está
+    /// protegida só pelo stop que o robô vigia, que depende deste processo no ar.</description></item>
+    /// </list>
+    /// </summary>
+    private async Task ReconcileStopAsync(Cycle cycle, PaperPosition position, BrokerPosition match, CancellationToken cancellationToken)
+    {
+        var tick = InstrumentSpec.TickSizeFor(position.Symbol);
+        var reconciliation = ProtectionPolicy.Reconcile(position.Direction, position.Stop, match.StopLoss, tick);
+        if (reconciliation.Kind == StopDivergence.None)
+        {
+            return;
+        }
+
+        if (reconciliation.Kind == StopDivergence.BrokerMoreProtective && reconciliation.BookStop is { } adopted)
+        {
+            position.AdoptBrokerStop(adopted);
+            cycle.Messages.Add($"{position.ContractSymbol}: {reconciliation.Message}.");
+            audit.Record(new AuditEntry("stop.conciliado", Actor, $"{position.ContractSymbol}: {reconciliation.Message}", cycle.Now));
+            return;
+        }
+
+        if (!reconciliation.NeedsReinstall || reconciliation.BookStop is not { } restore)
+        {
+            cycle.Messages.Add($"{position.ContractSymbol}: {reconciliation.Message}.");
+            return;
+        }
+
+        var reinstalled = position.BrokerTicket is { } ticket
+            && await cycle.Executor.UpdateStopAsync(position.ContractSymbol, ticket, restore, cancellationToken);
+        var outcome = reinstalled ? "reinstalado" : "a corretora recusou a reinstalação; o robô segue vigiando o stop";
+        cycle.Messages.Add($"{position.ContractSymbol}: {reconciliation.Message} — {outcome}.");
+        audit.Record(new AuditEntry("stop.reinstalado", Actor,
+            $"{position.ContractSymbol}: {reconciliation.Message} — {outcome}", cycle.Now));
     }
 
     /// <summary>
@@ -405,22 +456,34 @@ public sealed partial class PaperTradingService(
         if (position is not null)
         {
             position.CountBar();
+
+            // A excursão da barra que acabou de fechar, como no backtest — e só de barra que começou depois
+            // da entrada: contar a máxima de antes faria o acompanhamento ativar por um movimento que a
+            // posição não viveu.
+            if (closed[^1].OpenTime >= position.EntryTime)
+            {
+                position.TrackBar(bars[^1].High, bars[^1].Low);
+            }
+
             if (target == position.Direction)
             {
+                // Duas fontes podem apertar o stop na mesma barra: a estratégia e a política de proteção.
+                // As duas mexem só no livro aqui, e a corretora recebe UMA alteração com o nível final —
+                // cada envio é uma requisição, e mandar dois seria gastar cota para chegar ao mesmo lugar.
+                var installed = position.Stop;
+                var reasons = new List<string>();
+
                 // O stop vai arredondado para o tick: fora do tick a corretora recusa a alteração e o livro
                 // do robô passaria a acreditar numa proteção mais apertada do que a registrada lá.
-                if (signal.StopPrice is { } candidate)
+                if (signal.StopPrice is { } candidate && position.TightenStop(instrument.RoundToTick(candidate)))
                 {
-                    var stop = instrument.RoundToTick(candidate);
-                    if (position.TightenStop(stop)
-                        && position.BrokerTicket is { } ticket
-                        && !await cycle.Executor.UpdateStopAsync(position.ContractSymbol, ticket, stop, cancellationToken))
-                    {
-                        cycle.Messages.Add($"{position.ContractSymbol}: a corretora não aceitou o novo stop {stop}; o robô segue vigiando o stop.");
-                    }
+                    reasons.Add($"estratégia {assignment.StrategyKey}");
                 }
 
-                decision.Conclude(DecisionOutcome.Held, $"Mantém a posição {Describe(position.Direction)} de {position.Quantity}; stop {position.Stop?.ToString("N2") ?? "—"}.");
+                reasons.Add(ApplyProtection(position, instrument, history));
+                await FlushStopAsync(cycle, position, installed, string.Join("; ", reasons), cancellationToken);
+                decision.Conclude(DecisionOutcome.Held,
+                    $"Mantém a posição {Describe(position.Direction)} de {position.Quantity}; stop {position.Stop?.ToString("N2", PtBr) ?? "—"} ({string.Join("; ", reasons)}).");
                 return;
             }
         }
@@ -600,7 +663,11 @@ public sealed partial class PaperTradingService(
         }
 
         var side = isBuy ? OrderSide.Buy : OrderSide.Sell;
-        var order = new OrderRequest(asset.Symbol, asset.AssetClass, side, quantity, price * instrument.Multiplier);
+
+        // A perda até o stop vai junto com a ordem: é dela que o teto de risco agregado faz a conta de quanto
+        // já está em jogo nas outras posições. Sem stop, o risco não é medível e o gestor de risco decide.
+        var riskAtStop = stopDistance is > 0 ? stopDistance.Value * quantity * instrument.Multiplier : (decimal?)null;
+        var order = new OrderRequest(asset.Symbol, asset.AssetClass, side, quantity, price * instrument.Multiplier, riskAtStop);
         var riskDecision = RiskManager.Evaluate(order, cycle.Account.Snapshot(cycle.Positions), cycle.Limits, cycle.State);
         if (!riskDecision.IsApproved)
         {
@@ -635,6 +702,81 @@ public sealed partial class PaperTradingService(
         cycle.Messages.Add($"{contract}: {(isBuy ? "compra" : "venda")} de {result.Quantity} a {fill.Price}.");
         decision.SetExecution(result.Quantity, fill.Price, stop);
         decision.Conclude(DecisionOutcome.Entered, $"{(isBuy ? "Comprou" : "Vendeu")} {result.Quantity} a {fill.Price:N2}" + (stop is { } s ? $", stop {s:N2}." : ", sem stop."));
+    }
+
+    /// <summary>
+    /// Sobe o stop da posição aberta pela política de proteção, com a MESMA regra e os mesmos parâmetros do
+    /// backtest: empate em N R e stop que acompanha o extremo favorável.
+    ///
+    /// <para>Decide na barra fechada, com o fechamento dela como preço, exatamente como o backtest — se aqui
+    /// o gatilho fosse a cotação de cada ciclo, a mesma regra daria resultados diferentes nos dois lugares e
+    /// o backtest pararia de valer como evidência.</para>
+    /// </summary>
+    /// <returns>Texto curto para o extrato da decisão: o que a política fez, ou por que não fez nada.</returns>
+    private string ApplyProtection(PaperPosition position, InstrumentSpec instrument, History history)
+    {
+        var settings = backtestOptions.Value.Protection.ToDomain();
+        if (!settings.IsEnabled)
+        {
+            return ProtectionPolicy.ReasonDisabled;
+        }
+
+        var atr = settings.Mode == TrailMode.Atr && history.Has(settings.AtrPeriod + 1)
+            ? Indicators.Atr(history, settings.AtrPeriod)
+            : (decimal?)null;
+        var price = history.Current.Close;
+        var context = new ProtectionContext(
+            position.Direction,
+            position.EntryPrice,
+            position.Stop,
+            position.RiskPerUnit,
+            position.ExtremePrice,
+            price,
+            instrument.TickSize,
+            atr,
+            backtestOptions.Value.Costs().BreakevenCushion(price, instrument.Multiplier, instrument.TickSize, instrument.IsFuture));
+
+        var adjustment = ProtectionPolicy.Next(context, settings);
+        if (adjustment.Stop is not { } stop || !position.TightenStop(stop, settings.Version))
+        {
+            return adjustment.Reason;
+        }
+
+        return $"{adjustment.Reason} para {stop.ToString("N2", PtBr)}";
+    }
+
+    /// <summary>
+    /// Manda para a corretora o stop que o livro passou a ter, se ele mudou, e registra a alteração na
+    /// auditoria com o motivo.
+    ///
+    /// <para>Quando a corretora recusa, o livro fica com o stop apertado e a conciliação do próximo ciclo
+    /// tenta instalar de novo — a proteção que já estava lá não é removida em nenhum momento.</para>
+    /// </summary>
+    private async Task FlushStopAsync(
+        Cycle cycle,
+        PaperPosition position,
+        decimal? installed,
+        string reason,
+        CancellationToken cancellationToken)
+    {
+        if (position.Stop is not { } stop || stop == installed)
+        {
+            return;
+        }
+
+        var accepted = position.BrokerTicket is not { } ticket
+            || await cycle.Executor.UpdateStopAsync(position.ContractSymbol, ticket, stop, cancellationToken);
+        if (!accepted)
+        {
+            cycle.Messages.Add($"{position.ContractSymbol}: a corretora não aceitou o novo stop {stop.ToString("N2", PtBr)}; o robô segue vigiando o stop.");
+        }
+
+        audit.Record(new AuditEntry(
+            "stop.movido",
+            Actor,
+            $"{position.ContractSymbol}: stop de {installed?.ToString("N2", PtBr) ?? "sem stop"} para {stop.ToString("N2", PtBr)} ({reason})"
+                + (accepted ? string.Empty : " — recusado pela corretora"),
+            cycle.Now));
     }
 
     /// <returns>Falso se a corretora não executou: a posição continua aberta e o robô é travado.</returns>

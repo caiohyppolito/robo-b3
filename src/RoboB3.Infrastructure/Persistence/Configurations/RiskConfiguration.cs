@@ -19,6 +19,10 @@ internal sealed class RiskSettingsConfiguration : IEntityTypeConfiguration<RiskS
             limits.Property(l => l.MaxPositionPercentPerAsset).HasPrecision(5, 2).HasColumnName("MaxPositionPercentPerAsset");
             limits.Property(l => l.MaxOpenPositions).HasColumnName("MaxOpenPositions");
             limits.Property(l => l.MaxFuturesContracts).HasColumnName("MaxFuturesContracts");
+            limits.Property(l => l.MaxAggregateRiskPercent).HasPrecision(5, 2).HasColumnName("MaxAggregateRiskPercent")
+                .HasDefaultValue(RiskLimits.Default.MaxAggregateRiskPercent);
+            limits.Property(l => l.MaxCorrelatedRiskPercent).HasPrecision(5, 2).HasColumnName("MaxCorrelatedRiskPercent")
+                .HasDefaultValue(RiskLimits.Default.MaxCorrelatedRiskPercent);
         });
     }
 }

@@ -27,5 +27,5 @@ public sealed class RiskSettingsService(
 
     private static string Describe(RiskLimits l) => string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
-        $"perda/dia {l.MaxDailyLossPercent}%, drawdown {l.MaxDrawdownPercent}%, por ativo {l.MaxPositionPercentPerAsset}%, posições {l.MaxOpenPositions}, futuros {l.MaxFuturesContracts}");
+        $"perda/dia {l.MaxDailyLossPercent}%, drawdown {l.MaxDrawdownPercent}%, por ativo {l.MaxPositionPercentPerAsset}%, posições {l.MaxOpenPositions}, futuros {l.MaxFuturesContracts}, risco agregado {l.MaxAggregateRiskPercent}%, mesmo ativo e direção {l.MaxCorrelatedRiskPercent}% do agregado");
 }

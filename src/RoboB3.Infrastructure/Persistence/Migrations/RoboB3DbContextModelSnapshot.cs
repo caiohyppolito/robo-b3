@@ -816,8 +816,16 @@ namespace RoboB3.Infrastructure.Persistence.Migrations
                     b.Property<double?>("Probability")
                         .HasColumnType("float");
 
+                    b.Property<string>("ProtectionVersion")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<int>("Quantity")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("RiskPerUnit")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
 
                     b.Property<decimal?>("Stop")
                         .HasPrecision(18, 6)
@@ -1017,6 +1025,20 @@ namespace RoboB3.Infrastructure.Persistence.Migrations
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Limits", "RoboB3.Domain.Risk.RiskSettings.Limits#RiskLimits", b1 =>
                         {
                             b1.IsRequired();
+
+                            b1.Property<decimal>("MaxAggregateRiskPercent")
+                                .ValueGeneratedOnAdd()
+                                .HasPrecision(5, 2)
+                                .HasColumnType("decimal(5,2)")
+                                .HasDefaultValue(3m)
+                                .HasColumnName("MaxAggregateRiskPercent");
+
+                            b1.Property<decimal>("MaxCorrelatedRiskPercent")
+                                .ValueGeneratedOnAdd()
+                                .HasPrecision(5, 2)
+                                .HasColumnType("decimal(5,2)")
+                                .HasDefaultValue(60m)
+                                .HasColumnName("MaxCorrelatedRiskPercent");
 
                             b1.Property<decimal>("MaxDailyLossPercent")
                                 .HasPrecision(5, 2)

@@ -95,14 +95,17 @@ internal sealed class PaperPositionConfiguration : IEntityTypeConfiguration<Pape
             nameof(PaperPosition.EntryPrice), nameof(PaperPosition.Stop), nameof(PaperPosition.Multiplier),
             nameof(PaperPosition.EntryCost), nameof(PaperPosition.MarkPrice),
             nameof(PaperPosition.MaxFavorable), nameof(PaperPosition.MaxAdverse), nameof(PaperPosition.TargetPrice),
+            nameof(PaperPosition.RiskPerUnit),
         })
         {
             builder.Property(name).HasPrecision(18, 6);
         }
 
+        builder.Property(p => p.ProtectionVersion).HasMaxLength(40);
         builder.Property(p => p.Features).AsJson();
         builder.Ignore(p => p.UnrealizedProfit);
         builder.Ignore(p => p.Notional);
+        builder.Ignore(p => p.ExtremePrice);
         builder.Ignore(p => p.FeatureVector);
     }
 }

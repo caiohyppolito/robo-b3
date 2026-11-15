@@ -3,7 +3,12 @@ using RoboB3.Domain.MarketData;
 
 namespace RoboB3.Domain.Risk;
 
-public sealed record PositionExposure(string Symbol, AssetClass AssetClass, int Quantity, decimal MarketValue);
+/// <param name="Quantity">Quantidade com sinal: positiva se comprada, negativa se vendida.</param>
+/// <param name="OpenRisk">
+/// Quanto esta posição ainda perde se o stop executar agora, na moeda da conta. Nulo quando a posição está
+/// sem stop: risco sem teto não é zero, e tratá-lo como zero liberaria exposição justamente no caso pior.
+/// </param>
+public sealed record PositionExposure(string Symbol, AssetClass AssetClass, int Quantity, decimal MarketValue, decimal? OpenRisk = null);
 
 /// <summary>Fotografia da carteira usada nas checagens de risco.</summary>
 public sealed record PortfolioSnapshot

@@ -16,6 +16,9 @@ public sealed record InstrumentSpec(string Symbol, AssetClass AssetClass, int Lo
     /// <summary>Aproxima o preço para o tick mais próximo, para a corretora aceitar a ordem ou o stop.</summary>
     public decimal RoundToTick(decimal price) => RoundToTick(price, TickSize);
 
+    /// <summary>Aproxima o preço para o tick, sempre para o lado contrário a <paramref name="reference"/>.</summary>
+    public decimal RoundToTickAwayFrom(decimal price, decimal reference) => RoundToTickAwayFrom(price, reference, TickSize);
+
     /// <summary>
     /// Quanto pior que o preço do stop a saída executa quando o mercado abre longe, em % do preço.
     ///
@@ -60,6 +63,25 @@ public sealed record InstrumentSpec(string Symbol, AssetClass AssetClass, int Lo
     /// <summary>Aproxima o preço para o tick informado.</summary>
     public static decimal RoundToTick(decimal price, decimal tickSize) =>
         tickSize <= 0 ? price : Math.Round(price / tickSize, MidpointRounding.AwayFromZero) * tickSize;
+
+    /// <summary>
+    /// Aproxima o preço para o tick, escolhendo sempre o lado que AFASTA de <paramref name="reference"/>.
+    ///
+    /// <para>Serve para stops: arredondado para o lado de dentro, o stop ficaria mais apertado do que a
+    /// fórmula pediu, e aperto que ninguém pediu é posição morrendo de ruído. Para fora, o pior caso é um
+    /// tick de folga.</para>
+    /// </summary>
+    public static decimal RoundToTickAwayFrom(decimal price, decimal reference, decimal tickSize)
+    {
+        if (tickSize <= 0)
+        {
+            return price;
+        }
+
+        var steps = price / tickSize;
+        var rounded = price < reference ? Math.Floor(steps) : Math.Ceiling(steps);
+        return rounded * tickSize;
+    }
 
     /// <summary>
     /// Mini índice: R$ 0,20 por ponto. Mini dólar: R$ 10,00 por ponto.

@@ -143,6 +143,10 @@ public sealed class BacktestEngine
             {
                 _barsInPosition++;
                 _position.Track(bar);
+
+                // A proteção usa o extremo DESTA barra e só vale da próxima em diante: o stop novo é
+                // conferido no laço seguinte, nunca dentro da barra que o produziu.
+                ApplyProtection(i, bar);
             }
 
             var equity = MarkToMarket(bar.Close);
@@ -235,6 +239,43 @@ public sealed class BacktestEngine
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Sobe o stop da posição aberta pela política de proteção: empate em N R e acompanhamento do extremo.
+    /// Mesma política que o robô usa em conta real — é ela, e não a estratégia, que impede o ganho de voltar
+    /// inteiro quando o movimento acaba.
+    /// </summary>
+    private void ApplyProtection(int index, Bar bar)
+    {
+        var settings = _settings.Protection;
+        if (!settings.IsEnabled || _position is null)
+        {
+            return;
+        }
+
+        var history = new History(_bars, index);
+        var atr = settings.Mode == TrailMode.Atr && history.Has(settings.AtrPeriod + 1)
+            ? Indicators.Atr(history, settings.AtrPeriod)
+            : (decimal?)null;
+
+        var context = new ProtectionContext(
+            _position.Direction,
+            _position.EntryPrice,
+            _position.Stop,
+            _position.RiskPerUnit,
+            _position.ExtremePrice,
+            bar.Close,
+            _instrument.TickSize,
+            atr,
+            _settings.Costs.BreakevenCushion(bar.Close, _instrument.Multiplier, _instrument.TickSize, _instrument.IsFuture));
+
+        var adjustment = ProtectionPolicy.Next(context, settings);
+        if (adjustment.Stop is { } stop && _position.IsTighter(stop))
+        {
+            _position.Stop = stop;
+            _position.ProtectionMoves++;
+        }
     }
 
     private void EarnInterest(decimal dailyRate)
@@ -374,7 +415,8 @@ public sealed class BacktestEngine
         }
 
         var side = isBuy ? OrderSide.Buy : OrderSide.Sell;
-        var request = new OrderRequest(_instrument.Symbol, _instrument.AssetClass, side, quantity, price * _instrument.Multiplier);
+        var riskAtStop = order.StopDistance is { } planned ? planned * quantity * _instrument.Multiplier : (decimal?)null;
+        var request = new OrderRequest(_instrument.Symbol, _instrument.AssetClass, side, quantity, price * _instrument.Multiplier, riskAtStop);
         var snapshot = new PortfolioSnapshot(equity, equity, _peakEquity, []);
         var decision = RiskManager.Evaluate(request, snapshot, _settings.Limits, _runningState);
         if (!decision.IsApproved)
@@ -523,6 +565,15 @@ public sealed class BacktestEngine
         public int Quantity { get; } = quantity;
 
         public decimal? Stop { get; set; } = stop;
+
+        /// <summary>R: distância da entrada ao stop inicial. Zero quando a entrada não teve stop.</summary>
+        public decimal RiskPerUnit { get; } = stop is { } initial ? Math.Abs(entryPrice - initial) : 0m;
+
+        /// <summary>Melhor preço visto desde a entrada; nunca pior que a própria entrada.</summary>
+        public decimal ExtremePrice => EntryPrice + ((int)Direction * MaxFavorable);
+
+        /// <summary>Quantas vezes a política de proteção subiu o stop desta posição.</summary>
+        public int ProtectionMoves { get; set; }
 
         public decimal EntryCost { get; } = entryCost;
 

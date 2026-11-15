@@ -21,21 +21,27 @@ public sealed record RiskLimitsDto(
     decimal MaxDrawdownPercent,
     decimal MaxPositionPercentPerAsset,
     int MaxOpenPositions,
-    int MaxFuturesContracts)
+    int MaxFuturesContracts,
+    decimal MaxAggregateRiskPercent,
+    decimal MaxCorrelatedRiskPercent)
 {
     public static RiskLimitsDto From(RiskLimits limits) => new(
         limits.MaxDailyLossPercent,
         limits.MaxDrawdownPercent,
         limits.MaxPositionPercentPerAsset,
         limits.MaxOpenPositions,
-        limits.MaxFuturesContracts);
+        limits.MaxFuturesContracts,
+        limits.MaxAggregateRiskPercent,
+        limits.MaxCorrelatedRiskPercent);
 
     public RiskLimits ToDomain() => new(
         MaxDailyLossPercent,
         MaxDrawdownPercent,
         MaxPositionPercentPerAsset,
         MaxOpenPositions,
-        MaxFuturesContracts);
+        MaxFuturesContracts,
+        MaxAggregateRiskPercent,
+        MaxCorrelatedRiskPercent);
 }
 
 public sealed record PortfolioDto(decimal Equity, decimal DailyLossPercent, decimal DrawdownPercent, int OpenPositions)

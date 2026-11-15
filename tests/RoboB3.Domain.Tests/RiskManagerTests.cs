@@ -134,4 +134,123 @@ public class RiskManagerTests
         Assert.NotNull(breach);
         Assert.Contains("Drawdown", breach, StringComparison.Ordinal);
     }
+
+    // ------------------------------------------------------- teto de risco agregado e correlação
+
+    // Teto agregado de 3% de 100 mil = R$ 3.000; sub-teto por ativo e direção = 60% disso = R$ 1.800.
+    private static readonly RiskLimits WithAggregate = new(2m, 15m, 100m, 5, 20, 3m, 60m);
+
+    [Fact]
+    public void Aprova_entrada_quando_o_risco_somado_cabe_no_teto()
+    {
+        var open = new PositionExposure("WDO", AssetClass.Future, 1, 0m, OpenRisk: 1_000m);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 2, 130_000m, riskAtStop: 1_500m);
+
+        var decision = RiskManager.Evaluate(order, Portfolio(100_000m, open), WithAggregate, Running());
+
+        Assert.True(decision.IsApproved);
+    }
+
+    [Fact]
+    public void Rejeita_entrada_que_estoura_o_risco_somado()
+    {
+        var open = new PositionExposure("WDO", AssetClass.Future, 1, 0m, OpenRisk: 2_000m);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 2, 130_000m, riskAtStop: 1_500m);
+
+        var decision = Evaluate(open, order, WithAggregate);
+
+        Assert.False(decision.IsApproved);
+        Assert.Contains(decision.Violations, v => v.Contains("Risco em jogo de", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Posicao_com_stop_acima_da_entrada_nao_ocupa_o_teto()
+    {
+        // O trailing já levou o stop para o lucro: o risco atual dela é zero e não bloqueia entrada nova.
+        // Medido pelo risco INICIAL (2.000, como no teste acima), a mesma entrada de 1.700 seria recusada.
+        var open = new PositionExposure("WDO", AssetClass.Future, 1, 0m, OpenRisk: 0m);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 2, 130_000m, riskAtStop: 1_700m);
+
+        var decision = RiskManager.Evaluate(order, Portfolio(100_000m, open), WithAggregate, Running());
+
+        Assert.True(decision.IsApproved);
+    }
+
+    [Fact]
+    public void Rejeita_concentracao_no_mesmo_ativo_e_direcao()
+    {
+        // 1.500 de risco comprado em WIN mais 500 passa do sub-teto de 1.800, embora caiba no agregado de 3.000.
+        var open = new PositionExposure("WIN", AssetClass.Future, 2, 0m, OpenRisk: 1_500m);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 1, 130_000m, riskAtStop: 500m);
+
+        var decision = Evaluate(open, order, WithAggregate);
+
+        Assert.False(decision.IsApproved);
+        Assert.Contains(decision.Violations, v => v.Contains("sub-teto", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Direcao_contraria_nao_conta_para_o_sub_teto_de_correlacao()
+    {
+        var open = new PositionExposure("WIN", AssetClass.Future, -2, 0m, OpenRisk: 1_500m);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 1, 130_000m, riskAtStop: 500m);
+
+        var decision = RiskManager.Evaluate(order, Portfolio(100_000m, open), WithAggregate, Running());
+
+        Assert.True(decision.IsApproved);
+    }
+
+    [Fact]
+    public void Bloqueia_entrada_nova_quando_posicao_que_tinha_stop_esta_sem()
+    {
+        // Risco que era medido e deixou de ser não vale zero: entradas novas param até haver stop.
+        var open = new PositionExposure("WDO", AssetClass.Future, 1, 0m, OpenRisk: null);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 1, 130_000m, riskAtStop: 100m);
+
+        var decision = Evaluate(open, order, WithAggregate);
+
+        Assert.False(decision.IsApproved);
+        Assert.Contains(decision.Violations, v => v.Contains("abriu com stop e está sem", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Zerar_posicao_continua_permitido_com_o_teto_agregado_estourado()
+    {
+        // A invariante do projeto: ordem que só reduz posição nunca é bloqueada, por nenhum limite.
+        var open = new PositionExposure("WIN", AssetClass.Future, 2, 0m, OpenRisk: null);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Sell, 2, 130_000m);
+
+        var decision = RiskManager.Evaluate(order, Portfolio(100_000m, open), WithAggregate, TradingState.CreateHalted(Now));
+
+        Assert.True(decision.IsApproved);
+    }
+
+    [Fact]
+    public void Entrada_sem_stop_nao_e_barrada_pelo_teto_agregado()
+    {
+        // O orçamento é de risco ATÉ O STOP. Entrada sem stop não entra nessa conta — e isso é limitação
+        // declarada do teto: ela é contida pela exposição por ativo, pelo teto de contratos, pela perda
+        // diária e pelo drawdown. Misturar as duas coisas desligaria o "comprar e segurar" sem dizer.
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 1, 130_000m);
+
+        var decision = RiskManager.Evaluate(order, Portfolio(), WithAggregate, Running());
+
+        Assert.True(decision.IsApproved);
+    }
+
+    [Fact]
+    public void Teto_agregado_em_cem_por_cento_desliga_a_checagem()
+    {
+        // É o valor dos limites avulsos (backtest de um ativo, treino da IA), onde não há carteira a somar:
+        // nem a posição desprotegida bloqueia.
+        var open = new PositionExposure("WDO", AssetClass.Future, 1, 0m, OpenRisk: null);
+        var order = new OrderRequest("WIN", AssetClass.Future, OrderSide.Buy, 1, 130_000m);
+
+        var decision = RiskManager.Evaluate(order, Portfolio(100_000m, open), Limits, Running());
+
+        Assert.True(decision.IsApproved);
+    }
+
+    private static RiskDecision Evaluate(PositionExposure open, OrderRequest order, RiskLimits limits) =>
+        RiskManager.Evaluate(order, Portfolio(100_000m, open), limits, Running());
 }
