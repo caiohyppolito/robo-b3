@@ -52,6 +52,7 @@ param(
     [ValidateSet('AoLogon', 'AoIniciar')]
     [string]$Quando = 'AoLogon',
     [string]$Raiz = 'C:\RoboB3',
+    [string]$TerminalMt5 = 'C:\Program Files\MetaTrader 5\terminal64.exe',
     [switch]$Remover,
     [switch]$SomenteConfig
 )
@@ -194,6 +195,13 @@ foreach ($chave in ($segredos.Keys | Sort-Object)) {
     $linhas.Add("set $($chave -replace ':', '__')=$($segredos[$chave])")
 }
 $linhas.Add("set ROBOB3_GATEWAY_TOKEN=$($segredos['Mt5Gateway:Token'])")
+
+# Terminal fixo. Esta máquina roda quatro terminais ao mesmo tempo (três do copy-exness e o da
+# Clear) e, em 15/11/2026, o conector acordou ligado a uma conta Exness em USD, sem símbolo da B3:
+# initialize() sem caminho pega o primeiro que encontra. Com vários abertos, não escolher é sortear.
+if (Test-Path $TerminalMt5) {
+    $linhas.Add("set ROBOB3_MT5_PATH=$TerminalMt5")
+}
 $linhas.Add('')
 $linhas.Add('rem Envio de ordens: DESLIGADO. Ligar e decisao sua. Para o teste na conta demo,')
 $linhas.Add('rem descomente a linha abaixo e reinicie a tarefa RoboB3-Gateway. Mesmo assim o robo')
@@ -214,6 +222,12 @@ Set-Content -Path $ambiente -Value $linhas -Encoding ASCII
 & icacls $ambiente /inheritance:r /grant:r "*${sidAtual}:(M)" /grant:r '*S-1-5-18:(F)' /grant:r '*S-1-5-32-544:(F)' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Falha ao restringir a ACL de $ambiente. Não deixo segredo com permissão herdada." }
 Write-Host "Ambiente gravado em $ambiente (ACL restrita; valores vindos do user-secrets)." -ForegroundColor Green
+if (Test-Path $TerminalMt5) {
+    Write-Host "Terminal MT5 fixado em $TerminalMt5" -ForegroundColor Green
+} else {
+    Write-Warning ("Terminal nao encontrado em $TerminalMt5, entao ROBOB3_MT5_PATH nao foi definido e a " +
+        'biblioteca vai escolher sozinha entre os terminais abertos. Passe -TerminalMt5 <caminho do terminal64.exe>.')
+}
 
 Write-Host 'Publicando a API e os workers...' -ForegroundColor Cyan
 dotnet publish (Join-Path $repositorio 'src\RoboB3.Api') -c Release -o (Join-Path $app 'api') --nologo

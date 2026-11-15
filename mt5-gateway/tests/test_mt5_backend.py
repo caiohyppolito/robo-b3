@@ -169,3 +169,75 @@ def test_simbolo_inexistente_vira_404(monkeypatch):
         backend(monkeypatch, fake).spec("NAOEXISTE")
 
     assert error.value.status == 404
+
+
+class FakeTerminais(types.ModuleType):
+    """Terminal já em execução, com um caminho de instalação. Nada mais: só o _ensure é exercido."""
+
+    TIMEFRAME_M1, TIMEFRAME_M5, TIMEFRAME_M15, TIMEFRAME_H1, TIMEFRAME_D1 = 1, 5, 15, 16385, 16408
+
+    def __init__(self, caminho_conectado: str | None, inicia: bool = True) -> None:
+        super().__init__("MetaTrader5")
+        self.caminho_conectado = caminho_conectado
+        self.inicia = inicia
+        self.caminhos_pedidos: list[str | None] = []
+
+    def terminal_info(self):
+        return NS(path=self.caminho_conectado) if self.caminho_conectado else None
+
+    def initialize(self, path=None):
+        self.caminhos_pedidos.append(path)
+        if self.inicia:
+            self.caminho_conectado = path and str(path).rsplit("\\", 1)[0]
+        return self.inicia
+
+    def last_error(self):
+        return (-1, "sem terminal")
+
+    def symbol_select(self, symbol, enable):
+        return True
+
+
+CLEAR = "C:\\Program Files\\MetaTrader 5\\terminal64.exe"
+EXNESS = "C:\\copier\\terminals\\mae"
+
+
+def terminais(monkeypatch, fake, caminho=CLEAR):
+    monkeypatch.setitem(sys.modules, "MetaTrader5", fake)
+    return Mt5Backend(Settings(token="t" * 20, mt5_path=caminho))
+
+
+def test_terminal_configurado_e_passado_na_inicializacao(monkeypatch):
+    # Sem o caminho, initialize() pega o primeiro terminal que encontra; com quatro abertos
+    # nesta máquina, isso é sorteio (15/11/2026: caiu na Exness em USD, sem símbolo da B3).
+    fake = FakeTerminais(caminho_conectado=None)
+
+    terminais(monkeypatch, fake)._ensure()
+
+    assert fake.caminhos_pedidos == [CLEAR]
+
+
+def test_terminal_diferente_do_configurado_e_recusado(monkeypatch):
+    # O terminal errado já está conectado: terminal_info() responde, initialize() não é chamado,
+    # e nada acusaria a troca se a conferência só rodasse na inicialização.
+    fake = FakeTerminais(caminho_conectado=EXNESS)
+
+    with pytest.raises(GatewayError) as erro:
+        terminais(monkeypatch, fake)._ensure()
+
+    assert erro.value.status == 503
+    assert EXNESS in str(erro.value)
+    assert fake.caminhos_pedidos == []
+
+
+def test_terminal_certo_passa_pela_conferencia(monkeypatch):
+    fake = FakeTerminais(caminho_conectado="C:\\Program Files\\MetaTrader 5")
+
+    terminais(monkeypatch, fake)._ensure()
+
+
+def test_sem_caminho_configurado_qualquer_terminal_serve(monkeypatch):
+    # Quem não configurou não deve descobrir isso com o conector recusando tudo.
+    fake = FakeTerminais(caminho_conectado=EXNESS)
+
+    terminais(monkeypatch, fake, caminho=None)._ensure()

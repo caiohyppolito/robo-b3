@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
@@ -62,14 +63,45 @@ class Mt5Backend:
         self._mt5 = mt5
         self._offset = timedelta(hours=settings.server_utc_offset_hours)
         self._patterns = settings.continuous_patterns
+        self._path = settings.mt5_path
         self._timeframes = {
             "M1": mt5.TIMEFRAME_M1, "M5": mt5.TIMEFRAME_M5, "M15": mt5.TIMEFRAME_M15,
             "H1": mt5.TIMEFRAME_H1, "D1": mt5.TIMEFRAME_D1,
         }
 
     def _ensure(self) -> None:
-        if self._mt5.terminal_info() is None and not self._mt5.initialize():
-            raise GatewayError(f"MetaTrader 5 indisponível: {self._mt5.last_error()}", 503)
+        info = self._mt5.terminal_info()
+        if info is None:
+            started = self._mt5.initialize(path=self._path) if self._path else self._mt5.initialize()
+            if not started:
+                raise GatewayError(f"MetaTrader 5 indisponível: {self._mt5.last_error()}", 503)
+            info = self._mt5.terminal_info()
+
+        # A conferência roda sempre, não só quando inicializa: já conectado ao terminal errado, a
+        # biblioteca devolve terminal_info() válido e nada acusaria a troca. Recusar é melhor que
+        # operar numa corretora que não é a esperada.
+        wrong = self._wrong_terminal(info)
+        if wrong is not None:
+            raise GatewayError(wrong, 503)
+
+    def _wrong_terminal(self, info: object | None) -> str | None:
+        """Mensagem quando o terminal conectado não é o configurado, ou None quando está certo."""
+        if not self._path or info is None:
+            return None
+
+        connected = getattr(info, "path", None)
+        if not connected:
+            return None
+
+        # terminal_info().path é a pasta de instalação; ROBOB3_MT5_PATH é o executável.
+        expected = os.path.dirname(os.path.abspath(self._path))
+        if os.path.normcase(os.path.normpath(connected)) == os.path.normcase(os.path.normpath(expected)):
+            return None
+
+        return (
+            f"MetaTrader 5 conectado ao terminal de {connected}, e o esperado é {expected}. "
+            "Com mais de um terminal aberto, feche o que não é do robô ou ajuste ROBOB3_MT5_PATH."
+        )
 
     def _utc(self, server_seconds: int) -> str:
         # O MT5 devolve o horário do servidor como se fosse UTC; corrige pelo fuso do servidor.
