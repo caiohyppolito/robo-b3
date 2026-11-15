@@ -91,7 +91,8 @@ mão no terminal, outra ferramenta, posição adotada depois de um reinício —
 | corretora **mais** protetiva | o livro adota o stop dela (`AdoptBrokerStop`) e passa a contar dele. Sem isto, a fórmula aprovaria como "melhora" um stop que na corretora é pior: a invariante valeria na nossa contabilidade, não onde o dinheiro está |
 | corretora **mais frouxa** | reinstala o stop do livro **antes** de arrastar qualquer coisa, e audita o valor afrouxado |
 | diferença abaixo de meio tick | ruído de arredondamento; nada é feito |
-| sem stop na corretora | tenta instalar; enquanto não houver, a posição está protegida só pelo stop que o robô vigia, que depende do processo no ar |
+| sem stop na corretora, mas com stop no livro | tenta instalar; enquanto não houver, a posição está protegida só pelo stop que o robô vigia, que depende do processo no ar |
+| sem stop nos dois lados | não é divergência: é posição que nasceu sem stop (`buy-and-hold`). Tratar como anomalia encheria o log a cada ciclo |
 
 O stop afrouxado **não** encerra a posição se a corretora recusar a correção: ali ainda existe
 proteção instalada, e encerrar seria trocar prejuízo limitado por prejuízo certo.

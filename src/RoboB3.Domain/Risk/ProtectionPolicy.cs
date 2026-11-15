@@ -255,11 +255,15 @@ public static class ProtectionPolicy
     {
         if (brokerStop is not { } broker || broker <= 0)
         {
-            return new StopReconciliation(
-                StopDivergence.MissingAtBroker,
-                bookStop,
-                bookStop is not null,
-                "sem stop na corretora: a posição está protegida só pelo robô, que depende deste processo no ar");
+            // Nenhum dos dois lados tem stop: é escolha de estratégia (comprar e segurar), não divergência.
+            // Tratar como anomalia encheria o log de aviso a cada ciclo por uma posição que nasceu assim.
+            return bookStop is null
+                ? new StopReconciliation(StopDivergence.None, null, false, string.Empty)
+                : new StopReconciliation(
+                    StopDivergence.MissingAtBroker,
+                    bookStop,
+                    true,
+                    "sem stop na corretora: a posição está protegida só pelo robô, que depende deste processo no ar");
         }
 
         if (bookStop is not { } book)

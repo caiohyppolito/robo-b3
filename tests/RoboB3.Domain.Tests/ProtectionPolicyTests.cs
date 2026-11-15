@@ -269,6 +269,17 @@ public class ProtectionPolicyTests
     }
 
     [Fact]
+    public void Posicao_que_nunca_teve_stop_nao_e_divergencia()
+    {
+        // "Comprar e segurar" nasce sem stop nos dois lados. Tratar isso como anomalia encheria o log de
+        // aviso a cada ciclo por uma posição que está exatamente como foi aberta.
+        var reconciliation = ProtectionPolicy.Reconcile(PositionDirection.Long, null, null, Tick);
+
+        Assert.Equal(StopDivergence.None, reconciliation.Kind);
+        Assert.False(reconciliation.NeedsReinstall);
+    }
+
+    [Fact]
     public void Livro_sem_stop_adota_o_que_estiver_na_corretora()
     {
         // Posição adotada depois de um reinício: o stop que já estava lá passa a ser o do livro.
