@@ -227,7 +227,22 @@ dotnet user-secrets set "ConnectionStrings:RoboB3" "Server=localhost,1433;Databa
 dotnet user-secrets set "ConnectionStrings:RoboB3" "Server=localhost,1433;Database=RoboB3;User Id=sa;Password=SUA_SENHA;TrustServerCertificate=True" --project src/RoboB3.Workers
 ```
 
-### 3. Subir tudo (quatro terminais)
+### 3. Subir como tarefa do Windows (recomendado)
+
+Enquanto os processos sobem num terminal, eles **morrem com ele** — e o teste de 30 pregões na demo,
+que é o critério para a conta real, não sobrevive a isso. Num PowerShell **como Administrador**:
+
+```powershell
+.\deploy\instalar-servicos.ps1              # sobe no seu login; funciona com LocalDB
+.\deploy\instalar-servicos.ps1 -Quando AoIniciar   # sobe com o Windows, sem login (pede senha; exige SQL Server, não LocalDB)
+.\deploy\instalar-servicos.ps1 -Remover     # desfaz
+```
+
+Publica a API e os workers em `C:\RoboB3pp`, registra as três tarefas e manda todo o log para
+`C:\RoboB3\logs` — caminho fixo, nunca pasta temporária, porque já perdemos o diagnóstico de uma
+queda por causa disso. O robô continua travado e o envio de ordens continua desligado.
+
+### 3b. Ou subir à mão (quatro terminais)
 
 ```powershell
 dotnet run --project src/RoboB3.Api        # API em http://localhost:5081 (cria o banco na primeira execução)
