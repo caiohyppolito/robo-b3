@@ -21,6 +21,14 @@ public sealed record StopAdjustment(decimal? Stop, string Reason)
 /// <param name="TickSize">Variação mínima de preço do ativo.</param>
 /// <param name="Atr">ATR do período configurado, quando houver. Sem ele, o modo por ATR não inventa distância.</param>
 /// <param name="CostPerUnit">Custo de ida e volta por unidade, em preço, para o empate não ser prejuízo.</param>
+/// <param name="MinClearance">
+/// Folga mínima entre o preço e o stop. Zero usa um tick.
+///
+/// <para>Um tick não basta porque <see cref="MarketPrice"/> é o último negócio e o stop não executa nele:
+/// numa compra ele executa no bid, numa venda no ask. Com o spread do WIN em 5 pontos, um stop de venda a
+/// um tick acima do último preço já está dentro do spread e sai na hora. Quem chama passa o spread (ou a
+/// distância mínima que a corretora exige, quando ela estiver disponível).</para>
+/// </param>
 public sealed record ProtectionContext(
     PositionDirection Direction,
     decimal EntryPrice,
@@ -30,7 +38,8 @@ public sealed record ProtectionContext(
     decimal MarketPrice,
     decimal TickSize,
     decimal? Atr = null,
-    decimal CostPerUnit = 0m);
+    decimal CostPerUnit = 0m,
+    decimal MinClearance = 0m);
 
 /// <summary>Como o stop da corretora e o stop do livro divergiram.</summary>
 public enum StopDivergence
@@ -180,9 +189,11 @@ public static class ProtectionPolicy
             }
         }
 
-        // Stop do lado errado do preço executaria na hora: a proteção que já está lá vale mais.
+        // Stop grudado no preço executaria na hora, e o que executa não é o último negócio: numa compra é
+        // o bid, numa venda o ask. A proteção que já está instalada vale mais que uma saída imediata.
+        var required = Math.Max(Math.Max(context.MinClearance, context.TickSize), 0m);
         var clearance = (context.MarketPrice - stop) * direction;
-        if (clearance <= 0 || clearance < context.TickSize)
+        if (clearance <= 0 || clearance < required)
         {
             return StopAdjustment.Keep(ReasonTooClose);
         }

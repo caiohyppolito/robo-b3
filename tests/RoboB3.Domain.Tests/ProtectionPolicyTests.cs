@@ -104,6 +104,31 @@ public class ProtectionPolicyTests
     }
 
     [Fact]
+    public void Folga_minima_respeita_o_spread_informado()
+    {
+        // Venda: o stop dispara no ask, não no último preço. Entrada 100, stop 102 (R = 2), extremo 90 e
+        // preço de volta a 91. O candidato (90 + 2% de 91 = 91,82) melhora e tem 0,82 de folga do último
+        // preço — mas com spread de 8 informado, o ask já está acima dele e o stop sairia na hora.
+        var context = new ProtectionContext(PositionDirection.Short, 100m, 102m, 2m, 90m, 91m, Tick, MinClearance: 8m);
+
+        var adjustment = ProtectionPolicy.Next(context, Percent());
+
+        Assert.False(adjustment.Moves);
+        Assert.Equal(ProtectionPolicy.ReasonTooClose, adjustment.Reason);
+    }
+
+    [Fact]
+    public void Sem_spread_informado_a_folga_minima_e_um_tick()
+    {
+        var context = new ProtectionContext(PositionDirection.Short, 100m, 102m, 2m, 90m, 91m, Tick);
+
+        var adjustment = ProtectionPolicy.Next(context, Percent());
+
+        Assert.True(adjustment.Moves);
+        Assert.Equal(91.82m, adjustment.Stop);
+    }
+
+    [Fact]
     public void Nao_coloca_stop_grudado_no_preco()
     {
         // O extremo subiu, mas o preço de agora voltou para baixo do candidato: mexer aqui fecharia a posição

@@ -277,6 +277,7 @@ dotnet test
 
 - [docs/diagnostico.md](docs/diagnostico.md): diagnóstico, o que mudou, verificação, **critérios para ligar a conta real** e limitações
 - [docs/referencias.md](docs/referencias.md): projetos de referência analisados, licenças e o que foi aproveitado
+- [docs/PESQUISA_WIN_WDO.md](docs/PESQUISA_WIN_WDO.md): diagnóstico da aplicação, pesquisa de projetos públicos de WIN/WDO, auditoria do stop loss e o backlog P0/P1/P2 com critérios de aceite
 - [docs/teste-demo-ordens.md](docs/teste-demo-ordens.md): roteiro para conferir as ordens na conta demo antes de deixar o robô operar
 - [docs/telegram.md](docs/telegram.md): avisos e comandos pelo Telegram (opcional)
 - [docs/PROTECAO_DA_POSICAO.md](docs/PROTECAO_DA_POSICAO.md): stop que sobe com o lucro e teto de risco agregado — parâmetros, o que foi medido e o que ficou de fora

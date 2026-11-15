@@ -480,7 +480,12 @@ public sealed partial class PaperTradingService(
                     reasons.Add($"estratégia {assignment.StrategyKey}");
                 }
 
-                reasons.Add(ApplyProtection(position, instrument, history));
+                // O spread entra como folga mínima do stop: numa venda o stop dispara no ask, e no WIN o
+                // spread são 5 pontos. A cotação já veio do cache do ciclo (ApplyStopsAsync a buscou).
+                var spread = cycle.Quotes.TryGetValue(position.ContractSymbol, out var cached) && cached.Ask > cached.Bid
+                    ? cached.Ask - cached.Bid
+                    : 0m;
+                reasons.Add(ApplyProtection(position, instrument, history, spread));
                 await FlushStopAsync(cycle, position, installed, string.Join("; ", reasons), cancellationToken);
                 decision.Conclude(DecisionOutcome.Held,
                     $"Mantém a posição {Describe(position.Direction)} de {position.Quantity}; stop {position.Stop?.ToString("N2", PtBr) ?? "—"} ({string.Join("; ", reasons)}).");
@@ -713,7 +718,7 @@ public sealed partial class PaperTradingService(
     /// o backtest pararia de valer como evidência.</para>
     /// </summary>
     /// <returns>Texto curto para o extrato da decisão: o que a política fez, ou por que não fez nada.</returns>
-    private string ApplyProtection(PaperPosition position, InstrumentSpec instrument, History history)
+    private string ApplyProtection(PaperPosition position, InstrumentSpec instrument, History history, decimal spread)
     {
         var settings = backtestOptions.Value.Protection.ToDomain();
         if (!settings.IsEnabled)
@@ -734,7 +739,8 @@ public sealed partial class PaperTradingService(
             price,
             instrument.TickSize,
             atr,
-            backtestOptions.Value.Costs().BreakevenCushion(price, instrument.Multiplier, instrument.TickSize, instrument.IsFuture));
+            backtestOptions.Value.Costs().BreakevenCushion(price, instrument.Multiplier, instrument.TickSize, instrument.IsFuture),
+            spread);
 
         var adjustment = ProtectionPolicy.Next(context, settings);
         if (adjustment.Stop is not { } stop || !position.TightenStop(stop, settings.Version))

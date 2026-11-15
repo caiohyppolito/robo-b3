@@ -268,7 +268,10 @@ public sealed class BacktestEngine
             bar.Close,
             _instrument.TickSize,
             atr,
-            _settings.Costs.BreakevenCushion(bar.Close, _instrument.Multiplier, _instrument.TickSize, _instrument.IsFuture));
+            _settings.Costs.BreakevenCushion(bar.Close, _instrument.Multiplier, _instrument.TickSize, _instrument.IsFuture),
+            // O motor não modela bid e ask; o slippage configurado é a melhor medida do que separa o
+            // último preço do preço em que o stop realmente executa.
+            _settings.Costs.SlippageTicks * _instrument.TickSize);
 
         var adjustment = ProtectionPolicy.Next(context, settings);
         if (adjustment.Stop is { } stop && _position.IsTighter(stop))
