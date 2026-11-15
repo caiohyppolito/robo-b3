@@ -20,6 +20,12 @@ if (args is ["comparar-protecao", ..])
     return await ProtectionComparisonCommand.RunAsync(args);
 }
 
+if (args is ["coletar-intradiario", ..])
+{
+    CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
+    return await IntradayBackfillCommand.RunAsync(args);
+}
+
 // Mensagens de negócio (motivos, eventos, decisões da IA) no formato brasileiro: 1,27 e não 1.27.
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.GetCultureInfo("pt-BR");
 

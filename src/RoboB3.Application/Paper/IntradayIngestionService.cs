@@ -19,6 +19,16 @@ public sealed partial class IntradayIngestionService(
     public const int IncrementalBars = 600;
 
     /// <summary>
+    /// Tempos gráficos coletados para todo futuro, independentemente de haver alocação neles.
+    ///
+    /// <para>M5 é o que o robô opera hoje. M15 e M1 existem para a hipótese de três tempos gráficos com
+    /// papéis distintos (M15 regime, M5 formação, M1 gatilho): sem a série gravada não há o que medir, e
+    /// histórico intradiário não se recupera depois — o MetaTrader entrega o que o terminal baixou, então
+    /// a janela só encolhe com o tempo. Coletar não é operar: nenhuma estratégia passa a usar M1 por isso.</para>
+    /// </summary>
+    public static readonly Timeframe[] FutureTimeframes = [Timeframe.M1, Timeframe.M5, Timeframe.M15];
+
+    /// <summary>
     /// Teto do que o MetaTrader entrega de uma vez em M5. Acima disso ele devolve vazio em vez do que tem.
     /// </summary>
     public const int MaxBackfillBars = 90_000;
@@ -38,7 +48,7 @@ public sealed partial class IntradayIngestionService(
         }
 
         var all = (await assets.ListAsync(onlyActive: true, cancellationToken)).ToDictionary(a => a.Symbol);
-        var targets = all.Values.Where(a => a.IsFuture).Select(a => (a.Symbol, Timeframe.M5))
+        var targets = all.Values.Where(a => a.IsFuture).SelectMany(a => FutureTimeframes.Select(tf => (a.Symbol, tf)))
             .Concat((await assignments.ListAsync(cancellationToken)).Where(a => a.Timeframe != Timeframe.D1).Select(a => (a.Symbol, a.Timeframe)))
             .Distinct();
 
