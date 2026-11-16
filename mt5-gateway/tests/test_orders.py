@@ -60,7 +60,7 @@ def test_compra_executa_no_ask_com_stop_e_aparece_nas_posicoes(client):
     assert result["price"] == 130_005.0
     positions = client.get("/positions").json()
     assert positions == [{"ticket": result["ticket"], "symbol": "WINZ26", "side": "buy", "volume": 2, "price": 130_005.0,
-                          "stopLoss": 129_800.0, "profit": 0.0, "magic": 20261107}]
+                          "stopLoss": 129_800.0, "takeProfit": None, "profit": 0.0, "magic": 20261107}]
 
 
 def test_repetir_o_mesmo_client_id_nao_repete_a_ordem(client):
@@ -127,3 +127,23 @@ def test_saida_nao_precisa_de_confirmacao_de_stop(client):
     closed = client.post("/orders", json=order(side="sell", client_id="pedido-0002", position_ticket=opened["ticket"])).json()
 
     assert closed["stop_confirmed"] is None
+
+
+def test_posicao_informa_o_alvo_e_mover_o_stop_o_preserva(client):
+    """O alvo tem de aparecer na posição: sem isso ninguém verifica que o stop móvel o preservou.
+
+    Era o passo 4 de `docs/teste-demo-ordens.md`, que não dava para conferir porque o `/positions`
+    não trazia o campo.
+    """
+    opened = client.post("/orders", json=order(stop_loss=129_900, take_profit=130_300)).json()
+    assert opened["stop_confirmed"]
+
+    antes = client.get("/positions").json()[0]
+    assert (antes["stopLoss"], antes["takeProfit"]) == (129_900, 130_300)
+
+    assert client.post(f"/positions/{opened['ticket']}/stop",
+                       params={"symbol": "WINZ26", "stop_loss": 129_950}).json()["ok"]
+
+    depois = client.get("/positions").json()[0]
+    assert depois["stopLoss"] == 129_950
+    assert depois["takeProfit"] == 130_300

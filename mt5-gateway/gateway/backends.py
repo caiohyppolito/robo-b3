@@ -248,6 +248,7 @@ class Mt5Backend:
                 "ticket": p.ticket, "symbol": p.symbol,
                 "side": "buy" if p.type == self._mt5.POSITION_TYPE_BUY else "sell",
                 "volume": int(p.volume), "price": p.price_open, "stopLoss": p.sl or None,
+                "takeProfit": p.tp or None,
                 "profit": p.profit, "magic": p.magic,
             })
         return result
@@ -497,7 +498,7 @@ class FakeBackend:
         from .orders import MAGIC
 
         self._check_stops()
-        return [{**{k: v for k, v in p.items() if k != "takeProfit"}, "profit": 0.0, "magic": MAGIC} for p in self._positions.values()]
+        return [{**p, "takeProfit": p.get("takeProfit"), "profit": 0.0, "magic": MAGIC} for p in self._positions.values()]
 
     def send_order(self, order) -> dict:
         self._check_stops()
