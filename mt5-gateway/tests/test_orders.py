@@ -147,3 +147,18 @@ def test_posicao_informa_o_alvo_e_mover_o_stop_o_preserva(client):
     depois = client.get("/positions").json()[0]
     assert depois["stopLoss"] == 129_950
     assert depois["takeProfit"] == 130_300
+
+
+def test_comentario_do_mt5_e_ascii_e_cabe_em_29():
+    """Limite medido contra o terminal da Clear em 16/11/2026, não suposto.
+
+    Com 30 ou 31 caracteres o `order_send` devolve `(-2, 'Invalid "comment" argument')` antes de
+    chegar ao servidor, e a ordem não sai. Com 29 vai. O robô mandava 31.
+    """
+    from gateway.backends import comentario_mt5
+
+    assert comentario_mt5("entrada donchian-breakout") == "entrada donchian-breakout"
+    assert len(comentario_mt5("C" * 31)) == 29
+    assert comentario_mt5("saída pela estratégia") == "saida pela estrategia"
+    assert comentario_mt5("saída pela estratégia").isascii()
+    assert comentario_mt5("") == ""

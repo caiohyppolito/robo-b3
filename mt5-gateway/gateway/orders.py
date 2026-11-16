@@ -25,7 +25,7 @@ class OrderIn(BaseModel):
     # Identificador único da ordem no robô: repetir a chamada não repete a ordem.
     client_id: str = Field(min_length=8, max_length=64)
     expected_mode: Literal["demo", "real"]
-    comment: str = Field(default="robo-b3", max_length=31)
+    comment: str = Field(default="robo-b3", max_length=64)
 
 
 def check_order(settings: Settings, account_is_demo: bool | None, order: OrderIn) -> None:

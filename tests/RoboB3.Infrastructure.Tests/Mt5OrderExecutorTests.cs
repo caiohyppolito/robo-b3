@@ -55,12 +55,28 @@ public class Mt5OrderExecutorTests
         Assert.Equal(JsonValueKind.Null, root.GetProperty("position_ticket").ValueKind);
         Assert.Equal("e-123456789", root.GetProperty("client_id").GetString());
         Assert.Equal("demo", root.GetProperty("expected_mode").GetString());
-        Assert.True(root.GetProperty("comment").GetString()!.Length <= 31);
+        // 31 era o numero errado, e a asserção antiga cobria o bug: o MT5 recusa com 30 ou 31.
+        Assert.Equal("entrada donchian-breakout", root.GetProperty("comment").GetString());
 
         Assert.True(result.Filled);
         Assert.Equal(130_010m, result.Price);
         Assert.Equal(501, result.BrokerTicket);
         Assert.True(result.StopConfirmed);
+    }
+
+    [Theory]
+    // Limite medido contra o terminal da Clear em 16/11/2026: 29 passa, 30 e 31 devolvem
+    // (-2, 'Invalid "comment" argument") e a ordem nao sai.
+    [InlineData("entrada donchian-breakout", "entrada donchian-breakout")]
+    [InlineData("saída pela estratégia", "saida pela estrategia")]
+    [InlineData("entrada level-bounce-lateral com reteste", "entrada level-bounce-lateral")]
+    public void Comentario_do_mt5_sai_ascii_e_dentro_de_29(string razao, string esperado)
+    {
+        var comentario = Mt5OrderExecutor.Mt5Comment(razao);
+
+        Assert.Equal(esperado, comentario);
+        Assert.True(comentario.Length <= 29, $"{comentario.Length} caracteres");
+        Assert.All(comentario, c => Assert.True(c < 128, $"caractere nao ASCII: {c}"));
     }
 
     [Fact]

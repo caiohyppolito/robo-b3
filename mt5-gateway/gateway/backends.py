@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import os
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
@@ -45,6 +46,21 @@ class Backend(Protocol):
     def set_stop(self, symbol: str, ticket: int, stop_loss: float) -> dict: ...
 
     def closing_price(self, ticket: int) -> float | None: ...
+
+
+def comentario_mt5(texto: str) -> str:
+    """Comentario que o MT5 aceita: ASCII e no maximo 29 caracteres.
+
+    Medido contra o terminal da Clear em 16/11/2026: com 30 ou 31 caracteres o `order_send` nem
+    chega ao servidor -- a biblioteca devolve `(-2, 'Invalid "comment" argument')` e a ordem NAO
+    sai. Com 29 vai. O robo mandava 31 e perdeu um sinal por isso.
+
+    Acento sai porque o campo e de bytes: "estrategia" com acento ocupa um byte a mais do que
+    parece, e as razoes de saida do robo tem acento. O saneamento mora aqui, na fronteira com o
+    MT5, para nenhum chamador conseguir derrubar uma ordem por causa de um campo cosmetico.
+    """
+    limpo = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode("ascii")
+    return limpo[:29].rstrip()
 
 
 def _validate(timeframe: str, count: int) -> None:
@@ -292,7 +308,7 @@ class Mt5Backend:
             "price": tick.ask if is_buy else tick.bid,
             "deviation": 20,
             "magic": MAGIC,
-            "comment": order.comment,
+            "comment": comentario_mt5(order.comment),
             "type_time": self._mt5.ORDER_TIME_DAY,
             "type_filling": self._filling(order.symbol),
         }
