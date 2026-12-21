@@ -1,4 +1,10 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+  <ItemGroup>
+    <!-- O projeto de teste exercita a configuracao real de forwarded headers e a chave de particao
+         do limitador, em vez de uma copia delas. -->
+    <InternalsVisibleTo Include="RoboB3.Api.Tests" />
+  </ItemGroup>
+
   <PropertyGroup>
     <UserSecretsId>robo-b3-api</UserSecretsId>
   </PropertyGroup>

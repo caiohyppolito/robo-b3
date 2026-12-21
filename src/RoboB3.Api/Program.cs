@@ -1,5 +1,6 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using RoboB3.Api.Auth;
 using RoboB3.Api.Endpoints;
@@ -48,15 +49,26 @@ builder.Services.AddExceptionHandler<DomainExceptionHandler>();
 builder.Services.AddOpenApi();
 builder.Services.AddHealthChecks().AddDbContextCheck<RoboB3DbContext>();
 
+builder.Services.AddRequestOrigin(builder.Configuration);
+
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-    options.AddFixedWindowLimiter(AuthEndpoints.LoginRateLimitPolicy, limiter =>
-    {
-        limiter.PermitLimit = 5;
-        limiter.Window = TimeSpan.FromMinutes(1);
-        limiter.QueueLimit = 0;
-    });
+
+    // ⚠️ Era AddFixedWindowLimiter, que cria UM balde para o endpoint inteiro: os 5 por minuto
+    // eram 5 no mundo, nao 5 por cliente, e seis tentativas de qualquer origem deixavam o login em
+    // 429 para todo mundo ate a janela virar -- um jeito barato de trancar a porta dos outros, que
+    // e o oposto do que este limitador existe para fazer. Agora a particao e o endereco de origem,
+    // resolvido pelo UseForwardedHeaders logo abaixo.
+    options.AddPolicy(AuthEndpoints.LoginRateLimitPolicy, context =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            RequestOrigin.RateLimitPartition(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 });
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
@@ -70,6 +82,10 @@ using (var scope = app.Services.CreateScope())
     var applyMigrations = app.Configuration.GetValue("Database:ApplyMigrationsOnStartup", defaultValue: true);
     await scope.ServiceProvider.GetRequiredService<DatabaseInitializer>().InitializeAsync(applyMigrations, CancellationToken.None);
 }
+
+// PRIMEIRO de tudo: o que vier antes dele enxerga o endereco do proxy, e o limitador, a auditoria
+// e o log passariam a falar do balanceador em vez do cliente.
+app.UseForwardedHeaders();
 
 app.UseExceptionHandler();
 app.UseStatusCodePages();

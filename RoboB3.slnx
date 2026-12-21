@@ -7,6 +7,7 @@
     <Project Path="src/RoboB3.Workers/RoboB3.Workers.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/RoboB3.Api.Tests/RoboB3.Api.Tests.csproj" />
     <Project Path="tests/RoboB3.Application.Tests/RoboB3.Application.Tests.csproj" />
     <Project Path="tests/RoboB3.Domain.Tests/RoboB3.Domain.Tests.csproj" />
     <Project Path="tests/RoboB3.Infrastructure.Tests/RoboB3.Infrastructure.Tests.csproj" />
